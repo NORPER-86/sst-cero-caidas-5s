@@ -1,6 +1,21 @@
-import { WorldStore } from './core/world-store';
+import {
+  FIXED_DT,
+  MAX_FRAME_DT,
+  PLAYER_EYE_HEIGHT,
+  aabbIntersectsBlock,
+  createPlayerState,
+  findSafeSpawn,
+  stepPlayerPhysics
+} from './core/aabb-physics';
+import { BlockId, isBlockDestructible } from './core/blocks';
+import { CHUNK_SIZE_Y, worldToChunkCoord } from './core/coords';
+import { getCameraForwardVector, raycastVoxelDDA, type VoxelRaycastHit } from './core/dda-raycast';
 import { DEFAULT_WORLD_SEED } from './core/terrain-generator';
+import { WorldStore } from './core/world-store';
 import { ChunkStreamer } from './game/chunk-streamer';
+import { InputManager } from './game/input-manager';
+import { SoundEngine } from './game/sound-engine';
+import { BlockHighlight } from './renderer/block-highlight';
 import { DEFAULT_RENDER_DISTANCE, VoxelRenderer } from './renderer/voxel-renderer';
 import { WorkerPool } from './workers/worker-pool';
 
@@ -37,8 +52,12 @@ function bootstrapEngine(): void {
   }
 
   const voxelRenderer = new VoxelRenderer(canvas, DEFAULT_RENDER_DISTANCE);
+  const blockHighlight = new BlockHighlight(voxelRenderer.scene);
   const worldStore = new WorldStore();
   const workerPool = new WorkerPool();
+  const soundEngine = new SoundEngine();
+  const inputManager = new InputManager();
+
   const chunkStreamer = new ChunkStreamer({
     worldStore,
     meshManager: voxelRenderer.meshManager,
@@ -47,12 +66,62 @@ function bootstrapEngine(): void {
     seed: DEFAULT_WORLD_SEED
   });
 
-  // Elevated vantage point looking across the procedural terrain
-  const cameraPos: [number, number, number] = [8, 36, 8];
-  voxelRenderer.camera.position.set(cameraPos[0], cameraPos[1], cameraPos[2]);
-  voxelRenderer.camera.lookAt(32, 18, 32);
+  const playerState = createPlayerState(0.5, 40, 0.5);
+  let spawnedSafely = false;
+  let currentHit: VoxelRaycastHit | null = null;
+
+  const remeshAffected = (affected: ReadonlyArray<{ cx: number; cz: number }>): void => {
+    for (const { cx, cz } of affected) {
+      chunkStreamer.remeshImmediate(cx, cz);
+    }
+  };
+
+  const handleBreakBlock = (): void => {
+    if (!currentHit || !isBlockDestructible(currentHit.id)) {
+      return;
+    }
+    const res = worldStore.setWorldBlock(currentHit.x, currentHit.y, currentHit.z, BlockId.Air);
+    if (res.changed) {
+      remeshAffected(res.affectedChunks);
+      soundEngine.playBreak();
+    }
+  };
+
+  const handlePlaceBlock = (): void => {
+    if (!currentHit) {
+      return;
+    }
+    const tx = currentHit.x + currentHit.hitNormal[0];
+    const ty = currentHit.y + currentHit.hitNormal[1];
+    const tz = currentHit.z + currentHit.hitNormal[2];
+    if (ty < 0 || ty >= CHUNK_SIZE_Y) {
+      return;
+    }
+    if (aabbIntersectsBlock(playerState.x, playerState.y, playerState.z, tx, ty, tz)) {
+      return;
+    }
+    const blockId = inputManager.getSnapshot().selectedBlockId;
+    const res = worldStore.setWorldBlock(tx, ty, tz, blockId);
+    if (res.changed) {
+      remeshAffected(res.affectedChunks);
+      soundEngine.playPlace();
+    }
+  };
+
+  canvas.addEventListener('click', () => {
+    soundEngine.unlock();
+    if (!inputManager.isPointerLocked()) {
+      inputManager.requestPointerLock();
+    }
+  });
+
+  inputManager.attach(canvas, {
+    onPrimaryAction: handleBreakBlock,
+    onSecondaryAction: handlePlaceBlock
+  });
 
   let lastTime = performance.now();
+  let accumulator = 0;
   let smoothedFps = 60;
   let smoothedFrameMs = 16.6;
 
@@ -66,19 +135,76 @@ function bootstrapEngine(): void {
     drawCalls: 0,
     triangles: 0,
     gpuGeometries: 0,
-    playerPos: cameraPos,
+    playerPos: [playerState.x, playerState.y, playerState.z],
     targetedBlock: null
   };
 
   function frame(now: number): void {
-    const dtMs = Math.max(0.1, now - lastTime);
+    const rawDtSec = Math.max(0.0001, (now - lastTime) / 1000);
+    const dtMs = rawDtSec * 1000;
     lastTime = now;
 
     const instantFps = 1000 / dtMs;
     smoothedFps = smoothedFps * 0.9 + instantFps * 0.1;
     smoothedFrameMs = smoothedFrameMs * 0.9 + dtMs * 0.1;
 
-    chunkStreamer.update(cameraPos[0], cameraPos[2]);
+    chunkStreamer.update(playerState.x, playerState.z);
+
+    if (!spawnedSafely && worldStore.hasChunk(worldToChunkCoord(playerState.x), worldToChunkCoord(playerState.z))) {
+      const [sx, sy, sz] = findSafeSpawn(worldStore, 0, 0);
+      playerState.x = sx;
+      playerState.y = sy;
+      playerState.z = sz;
+      playerState.vy = 0;
+      spawnedSafely = true;
+    }
+
+    if (spawnedSafely) {
+      const clampedDt = Math.min(rawDtSec, MAX_FRAME_DT);
+      accumulator += clampedDt;
+      inputManager.tickTimers(clampedDt);
+
+      while (accumulator >= FIXED_DT) {
+        const snap = inputManager.getSnapshot();
+        const result = stepPlayerPhysics(
+          playerState,
+          {
+            forward: snap.forward,
+            strafe: snap.strafe,
+            yaw: snap.yaw,
+            jump: snap.jumpPressed || snap.jumpBuffered,
+            sprint: snap.sprint
+          },
+          worldStore,
+          FIXED_DT
+        );
+        if (result.jumped) {
+          inputManager.consumeJumpBuffer();
+          soundEngine.playJump();
+        }
+        if (result.landed) {
+          soundEngine.playLand();
+        }
+        accumulator -= FIXED_DT;
+      }
+    }
+
+    const snap = inputManager.getSnapshot();
+    const eyeX = playerState.x;
+    const eyeY = playerState.y + PLAYER_EYE_HEIGHT;
+    const eyeZ = playerState.z;
+
+    voxelRenderer.camera.position.set(eyeX, eyeY, eyeZ);
+    voxelRenderer.camera.rotation.set(snap.pitch, snap.yaw, 0, 'YXZ');
+
+    const [dirX, dirY, dirZ] = getCameraForwardVector(snap.yaw, snap.pitch);
+    currentHit = raycastVoxelDDA(worldStore, eyeX, eyeY, eyeZ, dirX, dirY, dirZ);
+    if (currentHit) {
+      blockHighlight.setTarget(currentHit.x, currentHit.y, currentHit.z);
+    } else {
+      blockHighlight.clearTarget();
+    }
+
     voxelRenderer.render();
 
     const stats = voxelRenderer.getStats();
@@ -92,8 +218,14 @@ function bootstrapEngine(): void {
       drawCalls: stats.drawCalls,
       triangles: stats.triangles,
       gpuGeometries: stats.gpuGeometries,
-      playerPos: cameraPos,
-      targetedBlock: null
+      playerPos: [
+        Number(playerState.x.toFixed(2)),
+        Number(playerState.y.toFixed(2)),
+        Number(playerState.z.toFixed(2))
+      ],
+      targetedBlock: currentHit
+        ? { x: currentHit.x, y: currentHit.y, z: currentHit.z, id: currentHit.id }
+        : null
     };
 
     requestAnimationFrame(frame);
@@ -102,6 +234,9 @@ function bootstrapEngine(): void {
   requestAnimationFrame(frame);
 
   window.addEventListener('beforeunload', () => {
+    inputManager.detach();
+    soundEngine.dispose();
+    blockHighlight.dispose();
     chunkStreamer.dispose();
     workerPool.dispose();
     voxelRenderer.dispose();

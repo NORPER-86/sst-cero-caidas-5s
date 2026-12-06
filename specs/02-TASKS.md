@@ -113,19 +113,19 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
 ## ÉPICA 4: Jugador en Primera Persona, Físicas AABB y Edición DDA
 *Rama de trabajo: `feat/epic-4-gameplay-physics` -> Merge a `main` al cerrar T4.3*
 
-- [ ] **T4.1 — `InputManager` (Pointer Lock, Teclado y Hotbar)**
+- [x] **T4.1 — `InputManager` (Pointer Lock, Teclado y Hotbar)**
   - **Archivos:** `src/game/input-manager.ts`, `tests/unit/input-manager.test.ts`.
   - **Acción:** Capturar `PointerLock`, rotación `yaw`/`pitch` (limitando `pitch` a `±89.9°`), teclas `WASD`, `Space` (salto), `ShiftLeft` (sprint), rueda del ratón y teclas `1..7` para bloque activo. Limpiar todos los estados de teclas presionadas en eventos `blur` y `pointerlockchange` para evitar que el jugador camine solo al salir con `Esc` o `Alt+Tab`.
   - **Verificación:** Tests unitarios simulando eventos de teclado, límites de cabeceo (`pitch`) y reseteo en `blur`.
   - **Commit:** `feat(input): implement pointer-lock camera and input state manager`
 
-- [ ] **T4.2 — Motor de Físicas AABB por Ejes Separados y Spawning Seguro**
+- [x] **T4.2 — Motor de Físicas AABB por Ejes Separados y Spawning Seguro**
   - **Archivos:** `src/core/aabb-physics.ts`, `tests/unit/aabb-physics.test.ts`.
   - **Acción:** Implementar física del jugador en `src/core/` (desacoplada de Three.js): gravedad `-28 m/s²`, impulso de salto `9.2 m/s`, fricción horizontal, y resolución AABB contra `WorldStore` eje por eje (`Y` detectando `onGround`, luego `X`, luego `Z` con `EPSILON = 1e-4`). Añadir rutina de *Safe Spawn* que coloque al jugador sobre el bloque más alto en `(0, 0)` una vez cargado el chunk central.
   - **Verificación:** Tests unitarios comprueban que el jugador: (1) cae hasta aterrizar exactamente sobre `y + 1`, (2) no atraviesa paredes al correr en diagonal contra una esquina, (3) no puede saltar de nuevo en el aire (`!onGround`).
   - **Commit:** `feat(physics): add deterministic axis-separated aabb voxel physics`
 
-- [ ] **T4.3 — Raycasting Voxel DDA, Wireframe Selector y Edición Instantánea**
+- [x] **T4.3 — Raycasting Voxel DDA, Wireframe Selector y Edición Instantánea**
   - **Archivos:** `src/core/dda-raycast.ts`, `src/renderer/block-highlight.ts`, `tests/unit/dda-raycast.test.ts`.
   - **Acción:** Implementar algoritmo Amanatides & Woo en `dda-raycast.ts` devolviendo coordenadas del bloque impactado y la normal entera de la cara (`hitNormal`). Renderizar cubo `LineSegments` ligeramente expandido (`1.004`) sobre el bloque apuntado.
     - **Clic izquierdo:** Destruye el bloque si es destructible (`id !== Bedrock`).

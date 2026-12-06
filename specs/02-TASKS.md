@@ -59,7 +59,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
 ## ÉPICA 2: Terreno Procedural, Greedy Meshing y Pool de Web Workers
 *Rama de trabajo: `feat/epic-2-meshing-workers` -> Merge a `main` al cerrar T2.3*
 
-- [ ] **T2.1 — Generador de Terreno Determinista y Árboles Procedurales**
+- [x] **T2.1 — Generador de Terreno Determinista y Árboles Procedurales**
   - **Archivos:** `src/core/terrain-generator.ts`, `tests/unit/terrain-generator.test.ts`.
   - **Acción:** Usando `simplex-noise` inicializado con `Mulberry32(seed)`, generar terreno FBM de 3 octavas: `y = 0` siempre `Bedrock`, capas profundas de `Stone`, 3 capas subsuperficiales de `Dirt`, superficie de `Grass` (o `Sand` en cotas bajas `y <= 18`) y colocación determinista de árboles (`Wood` + copa `Leaves`) evitando cortes en bordes de chunk mediante consulta de rejilla determinista.
   - **Verificación:** Tests unitarios comprueban que generar el mismo `(cx, cz, seed)` dos veces produce `Uint8Array` idénticos byte a byte y que `y = 0` es 100% `Bedrock`.

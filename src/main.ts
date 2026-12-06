@@ -1,3 +1,9 @@
+import { WorldStore } from './core/world-store';
+import { DEFAULT_WORLD_SEED } from './core/terrain-generator';
+import { ChunkStreamer } from './game/chunk-streamer';
+import { DEFAULT_RENDER_DISTANCE, VoxelRenderer } from './renderer/voxel-renderer';
+import { WorkerPool } from './workers/worker-pool';
+
 export const ENGINE_VERSION = '0.1.0';
 
 export interface VoxelTelemetry {
@@ -20,7 +26,7 @@ declare global {
   }
 }
 
-function bootWebGL2Probe(): void {
+function bootstrapEngine(): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
     return;
   }
@@ -30,42 +36,76 @@ function bootWebGL2Probe(): void {
     return;
   }
 
-  const gl2 = canvas.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
-  let webglVersion: 2 | 1 | 0 = 0;
-  let rendererInfo = 'none';
+  const voxelRenderer = new VoxelRenderer(canvas, DEFAULT_RENDER_DISTANCE);
+  const worldStore = new WorldStore();
+  const workerPool = new WorkerPool();
+  const chunkStreamer = new ChunkStreamer({
+    worldStore,
+    meshManager: voxelRenderer.meshManager,
+    workerPool,
+    renderDistance: DEFAULT_RENDER_DISTANCE,
+    seed: DEFAULT_WORLD_SEED
+  });
 
-  if (gl2) {
-    webglVersion = 2;
-    const debugInfo = gl2.getExtension('WEBGL_debug_renderer_info');
-    if (debugInfo) {
-      const unmaskedRenderer = gl2.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL);
-      rendererInfo = typeof unmaskedRenderer === 'string' ? unmaskedRenderer : String(gl2.getParameter(gl2.RENDERER));
-    } else {
-      rendererInfo = String(gl2.getParameter(gl2.RENDERER));
-    }
-    gl2.clearColor(0.53, 0.81, 0.92, 1.0);
-    gl2.clear(gl2.COLOR_BUFFER_BIT);
-  } else {
-    const gl1 = canvas.getContext('webgl');
-    if (gl1) {
-      webglVersion = 1;
-      rendererInfo = String(gl1.getParameter(gl1.RENDERER));
-    }
-  }
+  // Elevated vantage point looking across the procedural terrain
+  const cameraPos: [number, number, number] = [8, 36, 8];
+  voxelRenderer.camera.position.set(cameraPos[0], cameraPos[1], cameraPos[2]);
+  voxelRenderer.camera.lookAt(32, 18, 32);
+
+  let lastTime = performance.now();
+  let smoothedFps = 60;
+  let smoothedFrameMs = 16.6;
 
   window.__VOXEL_TELEMETRY__ = {
-    ready: webglVersion === 2,
-    webglVersion,
-    rendererInfo,
+    ready: voxelRenderer.webglVersion === 2,
+    webglVersion: voxelRenderer.webglVersion,
+    rendererInfo: voxelRenderer.rendererInfo,
     fps: 60,
     frameTimeMs: 16.6,
     loadedChunks: 0,
     drawCalls: 0,
     triangles: 0,
     gpuGeometries: 0,
-    playerPos: [0, 0, 0],
+    playerPos: cameraPos,
     targetedBlock: null
   };
+
+  function frame(now: number): void {
+    const dtMs = Math.max(0.1, now - lastTime);
+    lastTime = now;
+
+    const instantFps = 1000 / dtMs;
+    smoothedFps = smoothedFps * 0.9 + instantFps * 0.1;
+    smoothedFrameMs = smoothedFrameMs * 0.9 + dtMs * 0.1;
+
+    chunkStreamer.update(cameraPos[0], cameraPos[2]);
+    voxelRenderer.render();
+
+    const stats = voxelRenderer.getStats();
+    window.__VOXEL_TELEMETRY__ = {
+      ready: stats.webglVersion === 2,
+      webglVersion: stats.webglVersion,
+      rendererInfo: stats.rendererInfo,
+      fps: Math.round(smoothedFps),
+      frameTimeMs: Number(smoothedFrameMs.toFixed(2)),
+      loadedChunks: worldStore.getLoadedChunkCount(),
+      drawCalls: stats.drawCalls,
+      triangles: stats.triangles,
+      gpuGeometries: stats.gpuGeometries,
+      playerPos: cameraPos,
+      targetedBlock: null
+    };
+
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+
+  window.addEventListener('beforeunload', () => {
+    chunkStreamer.dispose();
+    workerPool.dispose();
+    voxelRenderer.dispose();
+  });
 }
 
-bootWebGL2Probe();
+bootstrapEngine();

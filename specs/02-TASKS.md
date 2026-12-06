@@ -90,19 +90,19 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
 ## ÉPICA 3: Motor WebGL 2.0, `DataArrayTexture` y Ciclo de Vida en VRAM
 *Rama de trabajo: `feat/epic-3-webgl2-renderer` -> Merge a `main` al cerrar T3.3*
 
-- [ ] **T3.1 — Texturas Pixel-Art Procedurales en `THREE.DataArrayTexture`**
+- [x] **T3.1 — Texturas Pixel-Art Procedurales en `THREE.DataArrayTexture`**
   - **Archivos:** `src/renderer/texture-array.ts`, `src/renderer/chunk-material.ts`.
   - **Acción:** Generar de forma procedural (con ruido determinista pixel-art `16x16` RGBA) las capas de textura para Bedrock, Stone, Dirt, Grass Top, Grass Side, Sand, Wood Bark, Wood Top y Leaves. Empaquetarlas en un único `THREE.DataArrayTexture(data, 16, 16, layerCount)` con `NearestFilter`, `RepeatWrapping` y un `ShaderMaterial` GLSL ES 3.0 (`glslVersion: THREE.GLSL3`) ligero que aplique luz direccional solar, luz hemisférica ambiental, AO por vértice, niebla de distancia y muestreo `texture(uTextureArray, vec3(vUv, vLayer))`.
   - **Verificación:** `npm run typecheck && npm run build`.
   - **Commit:** `feat(renderer): build glsl3 DataArrayTexture shader without uv bleeding`
 
-- [ ] **T3.2 — Escena WebGL 2.0, `ChunkMeshManager` y Prevención de Fugas de VRAM**
+- [x] **T3.2 — Escena WebGL 2.0, `ChunkMeshManager` y Prevención de Fugas de VRAM**
   - **Archivos:** `src/renderer/voxel-renderer.ts`, `src/renderer/chunk-mesh-manager.ts`.
   - **Acción:** Configurar `WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })`, cielo celeste con niebla sincronizada al radio de dibujado. En `ChunkMeshManager`: crear/reemplazar `THREE.BufferGeometry` con atributos `position`, `normal`, `uv`, `aTexLayer`, `color` y ejecutar **siempre** `oldGeometry.dispose()` al actualizar o descargar un chunk. Si un chunk tiene `vertexCount === 0`, no crear `THREE.Mesh`.
   - **Verificación:** Prueba de estrés unitaria/integración que actualiza y elimina 100 chunks verificando que el contador de geometrías no crece indefinidamente.
   - **Commit:** `feat(renderer): implement chunk mesh lifecycle with strict vram disposal`
 
-- [ ] **T3.3 — Streaming Dinámico de Chunks por Prioridad Radial y Telemetría**
+- [x] **T3.3 — Streaming Dinámico de Chunks por Prioridad Radial y Telemetría**
   - **Archivos:** `src/game/chunk-streamer.ts`, `src/main.ts`, `tests/e2e/world-render.spec.ts`.
   - **Acción:** Cargar chunks en espiral desde la posición del jugador hasta `renderDistance = 6`, descargando los que superen `renderDistance + 2`. Conectar `window.__VOXEL_TELEMETRY__` con métricas reales (`renderer.info.render.calls`, `renderer.info.memory.geometries`, FPS suavizado).
   - **Verificación:** Prueba Playwright abre `localhost:5173`, espera a que `loadedChunks >= 49`, comprueba que el canvas central no es de un solo color uniforme, `drawCalls <= 180` y `0` errores WebGL. Merge a `main`.

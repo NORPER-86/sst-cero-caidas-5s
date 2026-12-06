@@ -42,7 +42,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** Tests unitarios comprueban determinismo exacto de secuencias con igual semilla y propiedades de los 8 bloques.
   - **Commit:** `feat(core): add deterministic mulberry32 rng and block registry`
 
-- [ ] **T1.2 — `VoxelChunk` (`Uint8Array`) y Matemática Euclidiana de Coordenadas**
+- [x] **T1.2 — `VoxelChunk` (`Uint8Array`) y Matemática Euclidiana de Coordenadas**
   - **Archivos:** `src/core/coords.ts`, `src/core/chunk.ts`, `tests/unit/chunk-coords.test.ts`.
   - **Acción:** Implementar conversiones `worldToChunkCoord`, `worldToLocalCoord`, `chunkKey(cx, cz)` y clase `VoxelChunk` sobre `Uint8Array(65536)` con `getBlock`, `setBlock` y control de límites en `Y` (`< 0` devuelve `Bedrock`, `>= 64` devuelve `Air`).
   - **Verificación:** Tests unitarios exhaustivos en coordenadas negativas (`-1`, `-16`, `-17`), bordes (`0`, `15`, `63`) y tamaño exacto de buffer (`byteLength === 65536`).

@@ -17,7 +17,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** `npm run typecheck && npm run build` terminan con código `0`.
   - **Commit:** `chore(build): configure strict typescript and vite bundler`
 
-- [ ] **T0.3 — Arnés de Pruebas Unitarias con Vitest**
+- [x] **T0.3 — Arnés de Pruebas Unitarias con Vitest**
   - **Acción:** Instalar `vitest`. Crear `vitest.config.ts` apuntando a `tests/unit/**/*.test.ts` en entorno `node`. Añadir script `test:unit: "vitest run"`. Crear prueba semilla `tests/unit/sanity.test.ts`.
   - **Verificación:** `npm run test:unit` pasa en menos de 2 segundos.
   - **Commit:** `test(unit): setup vitest runner for core logic`

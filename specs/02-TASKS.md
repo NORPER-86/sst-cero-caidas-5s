@@ -48,7 +48,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** Tests unitarios exhaustivos en coordenadas negativas (`-1`, `-16`, `-17`), bordes (`0`, `15`, `63`) y tamaño exacto de buffer (`byteLength === 65536`).
   - **Commit:** `feat(core): implement flat Uint8Array chunk and euclidean coordinates`
 
-- [ ] **T1.3 — `WorldStore` y Extracción de Volumen con Padding (`18x64x18`)**
+- [x] **T1.3 — `WorldStore` y Extracción de Volumen con Padding (`18x64x18`)**
   - **Archivos:** `src/core/world-store.ts`, `tests/unit/world-store.test.ts`.
   - **Acción:** Implementar almacén de chunks en memoria (`Map<string, VoxelChunk>`), lectura/escritura global `getWorldBlock(wx, wy, wz)` / `setWorldBlock(wx, wy, wz, id)` que devuelve qué chunks vecinos (`±X`, `±Z`) fueron afectados si se edita un bloque en `localX === 0 | 15` o `localZ === 0 | 15`. Implementar `extractPaddedChunk(cx, cz): Uint8Array` (`18 * 64 * 18 = 20,736 bytes`) para alimentar al mallador sin costuras entre chunks.
   - **Verificación:** Tests unitarios verifican detección de invalidación de chunks colindantes en esquinas (hasta 3 chunks) y exactitud del volumen con padding. Merge a `main`.

@@ -114,8 +114,13 @@ export class WorldStore {
    * Extracts an 18x64x18 (20,736 bytes) padded volume centered on chunk (cx, cz).
    * Padded coordinates px, pz in [0..17] map to local [-1..16] around the chunk.
    */
-  extractPaddedChunk(cx: number, cz: number): Uint8Array {
-    const padded = new Uint8Array(PADDED_VOLUME);
+  extractPaddedChunk(cx: number, cz: number, outBuffer?: Uint8Array): Uint8Array {
+    const padded = outBuffer && outBuffer.byteLength === PADDED_VOLUME
+      ? outBuffer
+      : new Uint8Array(PADDED_VOLUME);
+    if (outBuffer) {
+      padded.fill(0);
+    }
 
     const center = this.getChunk(cx, cz);
     if (center) {

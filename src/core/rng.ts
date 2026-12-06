@@ -51,15 +51,14 @@ export function mix32(value: number): number {
 }
 
 export function hashCoords2D(seed: number, x: number, z: number): number {
-  let h = (seed | 0) ^ Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263);
-  return mix32(h);
+  let h = seed | 0;
+  h = mix32(h ^ Math.imul(x | 0, 0x27d4eb2d));
+  h = mix32(h ^ Math.imul(z | 0, 0x165667b1));
+  return h;
 }
 
 export function hashCoords3D(seed: number, x: number, y: number, z: number): number {
-  let h =
-    (seed | 0) ^
-    Math.imul(x | 0, 374761393) ^
-    Math.imul(y | 0, 2147483647) ^
-    Math.imul(z | 0, 668265263);
-  return mix32(h);
+  let h = hashCoords2D(seed, x, z);
+  h = mix32(h ^ Math.imul(y | 0, 0x9e3779b1));
+  return h;
 }

@@ -135,8 +135,10 @@ export const HOTBAR_BLOCK_IDS: readonly BlockId[] = Object.freeze([
 ]);
 
 export function getBlockMeta(id: number): BlockMeta {
-  const entry = BLOCK_REGISTRY[id];
-  return entry ?? AIR_META;
+  if (!Number.isInteger(id) || id < 0 || id >= BLOCK_REGISTRY.length) {
+    return AIR_META;
+  }
+  return BLOCK_REGISTRY[id] ?? AIR_META;
 }
 
 export function isBlockSolid(id: number): boolean {

@@ -12,7 +12,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** `git status` no lista archivos ignorados.
   - **Commit:** `chore(repo): initialize git repository and directory layout`
 
-- [ ] **T0.2 — Configuración de Vite + TypeScript Estricto**
+- [x] **T0.2 — Configuración de Vite + TypeScript Estricto**
   - **Acción:** Inicializar `package.json`, instalar `typescript`, `vite`, `three`, `@types/three`, `simplex-noise`. Configurar `tsconfig.json` con `target: "ES2022"`, `strict: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`, `isolatedModules: true`. Fijar `vite.config.ts` en puerto `5173` con `strictPort: true`. Crear scripts `dev`, `build` y `typecheck`.
   - **Verificación:** `npm run typecheck && npm run build` terminan con código `0`.
   - **Commit:** `chore(build): configure strict typescript and vite bundler`

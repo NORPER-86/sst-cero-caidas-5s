@@ -183,7 +183,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** `npm run verify` en verde.
   - **Commit:** `feat(lighting): upgrade stylized vibrant lighting, terrain variation and aa`
 
-- [ ] **T6.4 — Certificación Visual AAA (`/browser`), Suite E2E y Release `v0.2.0`**
+- [x] **T6.4 — Certificación Visual AAA (`/browser`), Suite E2E y Release `v0.2.0`**
   - **Archivos:** `tests/e2e/visual-aaa.spec.ts`, `specs/02-TASKS.md`.
   - **Acción:** Escribir prueba E2E que verifique sombras proyectadas reales (diferencia lumínica bajo árboles/bloques), transiciones de ciclo día/noche (`setTimeOfDay`), `drawCalls <= 180` en pase principal, `0` errores WebGL y captura en `artifacts/v0.2.0-verified.png`. Inspeccionar visualmente con `/browser`, hacer merge a `main` y crear tag `v0.2.0`.
   - **Verificación:** `npm run verify` 100% en verde, `git status` limpio y tag `v0.2.0` creado.

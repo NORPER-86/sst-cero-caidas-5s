@@ -6,7 +6,8 @@ out vec3 vLocalDir;
 
 void main() {
   vLocalDir = position;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 clipPos = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_Position = clipPos.xyww;
 }
 `;
 
@@ -56,14 +57,19 @@ void main() {
   float moonGlow = pow(moonDot, 64.0) * 0.2;
   sky += vec3(0.82, 0.9, 1.0) * (moonDisc * 1.15 + moonGlow) * moonAbove;
 
-  // Crisp procedural stars at night above the horizon
+  // Crisp anti-aliased procedural stars at night above the horizon
   if (uStarIntensity > 0.01 && dir.y > 0.04) {
-    vec3 starCell = floor(dir * 190.0);
+    vec3 starPos = dir * 190.0;
+    vec3 starCell = floor(starPos);
+    vec3 starFrac = fract(starPos) - 0.5;
     float starRand = hash31(starCell);
-    if (starRand > 0.994) {
-      float brightness = (starRand - 0.994) / 0.006;
+    if (starRand > 0.992) {
+      float brightness = (starRand - 0.992) / 0.008;
+      float dist = length(starFrac);
+      float aa = max(fwidth(dist), 0.02);
+      float disc = 1.0 - smoothstep(0.1 - aa, 0.1 + aa, dist);
       float horizonFade = smoothstep(0.04, 0.28, dir.y);
-      sky += vec3(0.9, 0.94, 1.0) * brightness * uStarIntensity * horizonFade * 0.85;
+      sky += vec3(0.9, 0.94, 1.0) * brightness * disc * uStarIntensity * horizonFade * 0.9;
     }
   }
 
@@ -82,6 +88,7 @@ export class SkyDome {
       side: THREE.BackSide,
       depthWrite: false,
       depthTest: true,
+      depthFunc: THREE.LessEqualDepth,
       uniforms: {
         uZenithColor: { value: new THREE.Color(0x318cf5) },
         uHorizonColor: { value: new THREE.Color(0xa8dbfc) },
@@ -96,7 +103,7 @@ export class SkyDome {
 
     this.mesh = new THREE.Mesh(geometry, this.material);
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = -1;
+    this.mesh.renderOrder = 1000;
     scene.add(this.mesh);
   }
 

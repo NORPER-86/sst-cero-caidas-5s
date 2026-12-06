@@ -35,7 +35,10 @@ export class VoxelRenderer {
   readonly rendererInfo: string;
 
   private activeLightDirection: readonly [number, number, number] = [0.55, 0.78, 0.32];
+  private contextLost = false;
   private readonly onResizeBound: () => void;
+  private readonly onContextLostBound: (e: Event) => void;
+  private readonly onContextRestoredBound: () => void;
 
   constructor(canvas: HTMLCanvasElement, renderDistance = DEFAULT_RENDER_DISTANCE) {
     this.renderer = new THREE.WebGLRenderer({
@@ -94,6 +97,16 @@ export class VoxelRenderer {
 
     this.onResizeBound = () => this.resize(window.innerWidth, window.innerHeight);
     window.addEventListener('resize', this.onResizeBound);
+
+    this.onContextLostBound = (e: Event) => {
+      e.preventDefault();
+      this.contextLost = true;
+    };
+    this.onContextRestoredBound = () => {
+      this.contextLost = false;
+    };
+    canvas.addEventListener('webglcontextlost', this.onContextLostBound, false);
+    canvas.addEventListener('webglcontextrestored', this.onContextRestoredBound, false);
   }
 
   resize(width: number, height: number): void {
@@ -117,6 +130,9 @@ export class VoxelRenderer {
   }
 
   render(): void {
+    if (this.contextLost) {
+      return;
+    }
     this.shadowPass.render(
       this.renderer,
       this.scene,
@@ -147,6 +163,8 @@ export class VoxelRenderer {
 
   dispose(): void {
     window.removeEventListener('resize', this.onResizeBound);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredBound);
     this.meshManager.disposeAll();
     this.skyDome.dispose();
     this.shadowPass.dispose();

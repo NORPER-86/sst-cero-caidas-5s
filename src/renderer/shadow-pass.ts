@@ -72,8 +72,11 @@ export class ShadowPass {
     this.depthTexture = new THREE.DepthTexture(size, size);
     this.depthTexture.type = THREE.UnsignedIntType;
     this.depthTexture.format = THREE.DepthFormat;
-    this.depthTexture.minFilter = THREE.NearestFilter;
-    this.depthTexture.magFilter = THREE.NearestFilter;
+    this.depthTexture.minFilter = THREE.LinearFilter;
+    this.depthTexture.magFilter = THREE.LinearFilter;
+    this.depthTexture.wrapS = THREE.ClampToEdgeWrapping;
+    this.depthTexture.wrapT = THREE.ClampToEdgeWrapping;
+    this.depthTexture.compareFunction = THREE.LessEqualCompare;
     this.depthTexture.generateMipmaps = false;
 
     this.renderTarget = new THREE.WebGLRenderTarget(size, size, {
@@ -107,6 +110,12 @@ export class ShadowPass {
     return 1 / this.renderTarget.width;
   }
 
+  computeDynamicCullRadius(lightDirY: number, baseHalfDiag = 68, maxTerrainH = 64): number {
+    const sinElev = Math.max(Math.abs(lightDirY), 0.25);
+    const maxShadowLength = Math.min(maxTerrainH / sinElev, 96);
+    return baseHalfDiag + maxShadowLength;
+  }
+
   render(
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
@@ -123,27 +132,29 @@ export class ShadowPass {
       this.shadowCamera.matrixWorldInverse
     );
 
-    prepareShadowScene(focusPos.x, focusPos.z, SHADOW_RADIUS + 20);
-
     const prevTarget = renderer.getRenderTarget();
     const prevOverride = scene.overrideMaterial;
     const prevBackground = scene.background;
     const prevFog = scene.fog;
 
-    scene.overrideMaterial = this.depthMaterial;
-    scene.background = null;
-    scene.fog = null;
+    try {
+      const cullRadius = this.computeDynamicCullRadius(this.lightDirVec.y);
+      prepareShadowScene(focusPos.x, focusPos.z, cullRadius);
 
-    renderer.setRenderTarget(this.renderTarget);
-    renderer.clearDepth();
-    renderer.render(scene, this.shadowCamera);
+      scene.overrideMaterial = this.depthMaterial;
+      scene.background = null;
+      scene.fog = null;
 
-    scene.overrideMaterial = prevOverride;
-    scene.background = prevBackground;
-    scene.fog = prevFog;
-    renderer.setRenderTarget(prevTarget);
-
-    restoreScene();
+      renderer.setRenderTarget(this.renderTarget);
+      renderer.clear(false, true, false);
+      renderer.render(scene, this.shadowCamera);
+    } finally {
+      scene.overrideMaterial = prevOverride;
+      scene.background = prevBackground;
+      scene.fog = prevFog;
+      renderer.setRenderTarget(prevTarget);
+      restoreScene();
+    }
   }
 
   dispose(): void {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_START_TIME_OF_DAY,
+  computeShadowStrength,
   evaluateDayNightCycle,
   normalizeTimeOfDay
 } from '../../src/core/day-night';
@@ -44,5 +45,12 @@ describe('day-night cycle', () => {
     const dusk = evaluateDayNightCycle(0.73);
     expect(dusk.fogColor).toEqual(dusk.skyHorizonColor);
     expect(dusk.skyHorizonColor[0]).toBeGreaterThan(dusk.skyHorizonColor[2]);
+  });
+
+  it('fades shadowStrength smoothly to zero at sun/moon handoff', () => {
+    expect(computeShadowStrength(-0.05)).toBe(0);
+    expect(computeShadowStrength(0.8)).toBe(1);
+    expect(computeShadowStrength(-0.8)).toBe(1);
+    expect(evaluateDayNightCycle(0.5).shadowStrength).toBe(1);
   });
 });

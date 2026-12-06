@@ -6,6 +6,7 @@ export interface DayNightState {
   readonly moonDirection: readonly [number, number, number];
   readonly activeLightDirection: readonly [number, number, number];
   readonly sunIntensity: number;
+  readonly shadowStrength: number;
   readonly skyZenithColor: RgbTuple;
   readonly skyHorizonColor: RgbTuple;
   readonly sunColor: RgbTuple;
@@ -114,6 +115,18 @@ export function normalizeTimeOfDay(timeOfDay: number): number {
   return ((timeOfDay % 1) + 1) % 1;
 }
 
+const SHADOW_TRANSITION_CENTER = -0.05;
+const SHADOW_TRANSITION_HALF_WIDTH = 0.08;
+
+/**
+ * Smoothly fades shadow strength to 0 at the sun/moon handoff (sunY = -0.05)
+ * so shadows never pop 180 degrees at dawn or dusk.
+ */
+export function computeShadowStrength(sunY: number): number {
+  const dist = Math.abs(sunY - SHADOW_TRANSITION_CENTER);
+  return smoothstep01(dist / SHADOW_TRANSITION_HALF_WIDTH);
+}
+
 /**
  * Evaluates stylized sun/moon positions, sky colors, and lighting parameters
  * for a normalized time of day in [0, 1).
@@ -144,6 +157,7 @@ export function evaluateDayNightCycle(rawTimeOfDay: number): DayNightState {
   const dayFactor = smoothstep01((sunY + 0.12) / 0.34);
   const nightFactor = smoothstep01((-sunY + 0.05) / 0.3);
   const sunIntensity = Math.max(0.28 * nightFactor, 1.05 * dayFactor);
+  const shadowStrength = computeShadowStrength(sunY);
 
   let prev = KEYFRAMES[0]!;
   let next = KEYFRAMES[KEYFRAMES.length - 1]!;
@@ -173,6 +187,7 @@ export function evaluateDayNightCycle(rawTimeOfDay: number): DayNightState {
     moonDirection,
     activeLightDirection,
     sunIntensity,
+    shadowStrength,
     skyZenithColor,
     skyHorizonColor,
     sunColor,

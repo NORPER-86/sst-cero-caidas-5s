@@ -39,9 +39,10 @@ precision highp float;
 precision highp sampler2DArray;
 
 uniform sampler2DArray uTextureArray;
-uniform sampler2D uShadowMap;
+uniform highp sampler2DShadow uShadowMap;
 uniform float uShadowTexelSize;
 uniform float uShadowEnabled;
+uniform float uShadowStrength;
 uniform vec3 uSunDirection;
 uniform vec3 uSunColor;
 uniform float uSunIntensity;
@@ -79,14 +80,14 @@ float valueNoise2D(vec2 p) {
 }
 
 float sampleShadowPCF(vec4 shadowCoord, float sunDot) {
-  if (uShadowEnabled < 0.5 || sunDot <= 0.0) {
+  if (uShadowEnabled < 0.5 || uShadowStrength <= 0.001 || sunDot <= 0.0) {
     return 1.0;
   }
 
   vec3 projCoords = shadowCoord.xyz / shadowCoord.w;
   projCoords = projCoords * 0.5 + 0.5;
 
-  if (projCoords.z > 1.0 || projCoords.z < 0.0) {
+  if (projCoords.z >= 1.0 || projCoords.z <= 0.0) {
     return 1.0;
   }
 
@@ -98,17 +99,17 @@ float sampleShadowPCF(vec4 shadowCoord, float sunDot) {
   float bias = mix(0.0022, 0.0006, sunDot);
   float currentDepth = projCoords.z - bias;
 
-  // 4-tap rotated PCF for soft stylized shadows with minimal texture fetches
-  float spread = uShadowTexelSize * 1.15;
+  // 4 hardware-filtered PCF taps = 16 effective samples in WebGL 2.0
+  float spread = uShadowTexelSize * 0.85;
   float shadow = 0.0;
-  shadow += currentDepth <= texture(uShadowMap, projCoords.xy + vec2(-spread, -spread * 0.5)).r ? 1.0 : 0.0;
-  shadow += currentDepth <= texture(uShadowMap, projCoords.xy + vec2(spread * 0.5, -spread)).r ? 1.0 : 0.0;
-  shadow += currentDepth <= texture(uShadowMap, projCoords.xy + vec2(-spread * 0.5, spread)).r ? 1.0 : 0.0;
-  shadow += currentDepth <= texture(uShadowMap, projCoords.xy + vec2(spread, spread * 0.5)).r ? 1.0 : 0.0;
+  shadow += texture(uShadowMap, vec3(projCoords.xy + vec2(-spread, -spread), currentDepth));
+  shadow += texture(uShadowMap, vec3(projCoords.xy + vec2(spread, -spread), currentDepth));
+  shadow += texture(uShadowMap, vec3(projCoords.xy + vec2(-spread, spread), currentDepth));
+  shadow += texture(uShadowMap, vec3(projCoords.xy + vec2(spread, spread), currentDepth));
   shadow *= 0.25;
 
-  float edgeFade = smoothstep(0.41, 0.495, edgeDist);
-  return mix(shadow, 1.0, edgeFade);
+  float edgeFade = smoothstep(0.495, 0.41, edgeDist);
+  return mix(1.0, shadow, edgeFade * uShadowStrength);
 }
 
 void main() {
@@ -166,6 +167,7 @@ export function createChunkMaterial(options: ChunkMaterialOptions): THREE.Shader
       uShadowMatrix: { value: new THREE.Matrix4() },
       uShadowTexelSize: { value: options.shadowTexelSize },
       uShadowEnabled: { value: options.shadowMap ? 1.0 : 0.0 },
+      uShadowStrength: { value: 1.0 },
       uSunDirection: { value: new THREE.Vector3(0.55, 0.78, 0.32).normalize() },
       uSunColor: { value: new THREE.Color(0xfff4de) },
       uSunIntensity: { value: 0.95 },
@@ -196,6 +198,7 @@ export function updateChunkMaterialLighting(
     state.sunColor[2]
   );
   uniforms['uSunIntensity']!.value = state.sunIntensity;
+  uniforms['uShadowStrength']!.value = state.shadowStrength;
   (uniforms['uSkyAmbient']!.value as THREE.Color).setRGB(
     state.skyAmbientColor[0],
     state.skyAmbientColor[1],

@@ -107,7 +107,19 @@ export class InputManager {
   }
 
   requestPointerLock(): void {
-    this.element?.requestPointerLock();
+    if (!this.element || typeof this.element.requestPointerLock !== 'function') {
+      return;
+    }
+    try {
+      const maybePromise = this.element.requestPointerLock() as unknown as Promise<void> | undefined;
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch(() => {
+          // Pointer lock may be unavailable in embedded webviews; fail silently without unhandled rejection.
+        });
+      }
+    } catch {
+      // Ignore synchronous pointer lock errors in restricted contexts
+    }
   }
 
   isPointerLocked(): boolean {

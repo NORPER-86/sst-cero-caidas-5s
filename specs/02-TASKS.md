@@ -139,19 +139,19 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
 ## ÉPICA 5: HUD, Persistencia Delta (`IndexedDB`) y Certificación Local
 *Rama de trabajo: `feat/epic-5-hud-persistence-qa` -> Merge a `main` y Tag `v0.1.0`*
 
-- [ ] **T5.1 — HUD Minimalista, Hotbar Visual y Panel de Depuración (`F3`)**
+- [x] **T5.1 — HUD Minimalista, Hotbar Visual y Panel de Depuración (`F3`)**
   - **Archivos:** `src/ui/hud.ts`, `src/ui/styles.css`.
   - **Acción:** Construir superposición HTML/CSS sin impacto en FPS: cruceta central, *Hotbar* inferior de 7 ranuras mostrando icono/color del bloque y tecla activa, pantalla inicial "Haz clic para jugar / Controles" al no tener Pointer Lock, botón para reiniciar mundo/cambiar semilla, y panel conmutable con `F3` mostrando coordenadas, chunk actual, bloque apuntado, FPS, Draw Calls y geometrías en GPU.
   - **Verificación:** `npm run build` y comprobación de tipos sin errores.
   - **Commit:** `feat(ui): implement crosshair, interactive hotbar and f3 debug overlay`
 
-- [ ] **T5.2 — Persistencia Ligera por Deltas en `IndexedDB`**
+- [x] **T5.2 — Persistencia Ligera por Deltas en `IndexedDB`**
   - **Archivos:** `src/game/world-storage.ts`, `tests/unit/world-storage.test.ts`.
   - **Acción:** Guardar en `IndexedDB` la semilla del mundo, posición del jugador y un mapa compacto de **deltas por chunk** (únicamente los bloques modificados por el jugador respecto a la generación procedural). Al cargar un chunk en `ChunkStreamer`, aplicar sus deltas guardados antes de enviarlo al `WorkerPool`. Añadir debounce de `500 ms` en escrituras a disco para cuidar el SSD.
   - **Verificación:** Tests unitarios de fusión `terreno procedural + mapa de deltas` y serialización.
   - **Commit:** `feat(storage): persist player edits via compact indexeddb chunk deltas`
 
-- [ ] **T5.3 — Suite E2E Completa, Auditoría Visual (`/browser`) y Release `v0.1.0`**
+- [x] **T5.3 — Suite E2E Completa, Auditoría Visual (`/browser`) y Release `v0.1.0`**
   - **Archivos:** `tests/e2e/gameplay-persistence.spec.ts`.
   - **Acción:**
     1. Escribir prueba E2E que inicie el juego, verifique `fps >= 50` en entorno automatizado, rompa un bloque mediante API/clic simulado, recargue la página (`page.reload()`) y confirme que el bloque sigue roto gracias a `IndexedDB`, guardando captura en `artifacts/v0.1.0-verified.png`.

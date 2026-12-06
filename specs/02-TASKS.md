@@ -125,7 +125,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** Tests unitarios comprueban que el jugador: (1) cae hasta aterrizar exactamente sobre `y + 1`, (2) no atraviesa paredes al correr en diagonal contra una esquina, (3) no puede saltar de nuevo en el aire (`!onGround`).
   - **Commit:** `feat(physics): add deterministic axis-separated aabb voxel physics`
 
-- [ ] **T4.3 — Raycasting Voxel DDA, Wireframe Selector y Edición Instantánea**
+- [x] **T4.3 — Raycasting Voxel DDA, Wireframe Selector y Edición Instantánea**
   - **Archivos:** `src/core/dda-raycast.ts`, `src/renderer/block-highlight.ts`, `tests/unit/dda-raycast.test.ts`.
   - **Acción:** Implementar algoritmo Amanatides & Woo en `dda-raycast.ts` devolviendo coordenadas del bloque impactado y la normal entera de la cara (`hitNormal`). Renderizar cubo `LineSegments` ligeramente expandido (`1.004`) sobre el bloque apuntado.
     - **Clic izquierdo:** Destruye el bloque si es destructible (`id !== Bedrock`).

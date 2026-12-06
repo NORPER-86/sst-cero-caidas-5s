@@ -90,7 +90,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
 ## ÉPICA 3: Motor WebGL 2.0, `DataArrayTexture` y Ciclo de Vida en VRAM
 *Rama de trabajo: `feat/epic-3-webgl2-renderer` -> Merge a `main` al cerrar T3.3*
 
-- [ ] **T3.1 — Texturas Pixel-Art Procedurales en `THREE.DataArrayTexture`**
+- [x] **T3.1 — Texturas Pixel-Art Procedurales en `THREE.DataArrayTexture`**
   - **Archivos:** `src/renderer/texture-array.ts`, `src/renderer/chunk-material.ts`.
   - **Acción:** Generar de forma procedural (con ruido determinista pixel-art `16x16` RGBA) las capas de textura para Bedrock, Stone, Dirt, Grass Top, Grass Side, Sand, Wood Bark, Wood Top y Leaves. Empaquetarlas en un único `THREE.DataArrayTexture(data, 16, 16, layerCount)` con `NearestFilter`, `RepeatWrapping` y un `ShaderMaterial` GLSL ES 3.0 (`glslVersion: THREE.GLSL3`) ligero que aplique luz direccional solar, luz hemisférica ambiental, AO por vértice, niebla de distancia y muestreo `texture(uTextureArray, vec3(vUv, vLayer))`.
   - **Verificación:** `npm run typecheck && npm run build`.

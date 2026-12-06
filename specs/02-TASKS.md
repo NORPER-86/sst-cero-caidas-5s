@@ -79,7 +79,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
     - Capa plana de `16x16` bloques de piedra sin oclusores superiores -> cara `+Y` fusionada en **1 solo quad (`2` triángulos)** en lugar de `512` triángulos.
   - **Commit:** `perf(mesher): implement greedy meshing with vertex ambient occlusion`
 
-- [ ] **T2.3 — `WorkerPool` Fijo (3 Hilos) con Transferencia Zero-Copy**
+- [x] **T2.3 — `WorkerPool` Fijo (3 Hilos) con Transferencia Zero-Copy**
   - **Archivos:** `src/workers/chunk.worker.ts`, `src/workers/worker-pool.ts`, `tests/unit/worker-pool.test.ts`.
   - **Acción:** Crear worker de Vite (`new Worker(new URL(...), { type: 'module' })`) que soporte dos comandos: `GENERATE_AND_MESH` y `REMESH_PADDED`, devolviendo todos los TypedArrays en la lista `transfer` (`buffer`) para coste cero de copia en RAM. Implementar `WorkerPool` con tamaño estricto `3`, cola FIFO con cancelación de trabajos obsoletos si el chunk salió del radio de visión.
   - **Verificación:** Test unitario de cola/concurrencia del despachador + `npm run build` confirmando que Vite empaqueta el worker sin errores. Merge a `main`.

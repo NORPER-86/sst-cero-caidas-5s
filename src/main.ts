@@ -15,6 +15,7 @@ import { WorldStore } from './core/world-store';
 import { ChunkStreamer } from './game/chunk-streamer';
 import { InputManager } from './game/input-manager';
 import { SoundEngine } from './game/sound-engine';
+import { WorldDeltaStore, WorldStorage } from './game/world-storage';
 import { BlockHighlight } from './renderer/block-highlight';
 import { DEFAULT_RENDER_DISTANCE, VoxelRenderer } from './renderer/voxel-renderer';
 import { HudOverlay } from './ui/hud';
@@ -36,13 +37,21 @@ export interface VoxelTelemetry {
   targetedBlock: { x: number; y: number; z: number; id: number } | null;
 }
 
+export interface VoxelTestApi {
+  breakBlockAt: (wx: number, wy: number, wz: number) => Promise<boolean>;
+  placeBlockAt: (wx: number, wy: number, wz: number, id: BlockId) => Promise<boolean>;
+  getBlockAt: (wx: number, wy: number, wz: number) => BlockId;
+  flushStorage: () => Promise<void>;
+}
+
 declare global {
   interface Window {
     __VOXEL_TELEMETRY__?: VoxelTelemetry;
+    __VOXEL_API__?: VoxelTestApi;
   }
 }
 
-function bootstrapEngine(): void {
+async function bootstrapEngine(): Promise<void> {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
     return;
   }
@@ -51,6 +60,18 @@ function bootstrapEngine(): void {
   if (!(canvas instanceof HTMLCanvasElement)) {
     return;
   }
+
+  const storage = new WorldStorage();
+  let persisted = null;
+  try {
+    persisted = await storage.load();
+  } catch {
+    persisted = null;
+  }
+
+  const deltaStore = persisted
+    ? WorldDeltaStore.deserialize(persisted)
+    : new WorldDeltaStore(DEFAULT_WORLD_SEED);
 
   const voxelRenderer = new VoxelRenderer(canvas, DEFAULT_RENDER_DISTANCE);
   const blockHighlight = new BlockHighlight(voxelRenderer.scene);
@@ -64,12 +85,15 @@ function bootstrapEngine(): void {
     meshManager: voxelRenderer.meshManager,
     workerPool,
     renderDistance: DEFAULT_RENDER_DISTANCE,
-    seed: DEFAULT_WORLD_SEED
+    seed: deltaStore.getSeed(),
+    deltaProvider: (cx, cz) => deltaStore.getChunkDeltas(cx, cz)
   });
 
-  const playerState = createPlayerState(0.5, 40, 0.5);
-  let spawnedSafely = false;
+  const startPos = deltaStore.getPlayerPos();
+  const playerState = createPlayerState(startPos[0], startPos[1], startPos[2]);
+  let spawnedSafely = persisted !== null;
   let currentHit: VoxelRaycastHit | null = null;
+  let lastSavedPos: [number, number, number] = [...startPos];
 
   const remeshAffected = (affected: ReadonlyArray<{ cx: number; cz: number }>): void => {
     for (const { cx, cz } of affected) {
@@ -77,13 +101,23 @@ function bootstrapEngine(): void {
     }
   };
 
+  const applyWorldEdit = (wx: number, wy: number, wz: number, id: BlockId): boolean => {
+    const res = worldStore.setWorldBlock(wx, wy, wz, id);
+    if (!res.changed) {
+      return false;
+    }
+    deltaStore.recordBlockEdit(wx, wy, wz, id);
+    deltaStore.setPlayerPos(playerState.x, playerState.y, playerState.z);
+    storage.scheduleSave(deltaStore.serialize());
+    remeshAffected(res.affectedChunks);
+    return true;
+  };
+
   const handleBreakBlock = (): void => {
     if (!currentHit || !isBlockDestructible(currentHit.id)) {
       return;
     }
-    const res = worldStore.setWorldBlock(currentHit.x, currentHit.y, currentHit.z, BlockId.Air);
-    if (res.changed) {
-      remeshAffected(res.affectedChunks);
+    if (applyWorldEdit(currentHit.x, currentHit.y, currentHit.z, BlockId.Air)) {
       soundEngine.playBreak();
     }
   };
@@ -102,11 +136,32 @@ function bootstrapEngine(): void {
       return;
     }
     const blockId = inputManager.getSnapshot().selectedBlockId;
-    const res = worldStore.setWorldBlock(tx, ty, tz, blockId);
-    if (res.changed) {
-      remeshAffected(res.affectedChunks);
+    if (applyWorldEdit(tx, ty, tz, blockId)) {
       soundEngine.playPlace();
     }
+  };
+
+  window.__VOXEL_API__ = {
+    breakBlockAt: async (wx, wy, wz) => {
+      const targetId = worldStore.getWorldBlock(wx, wy, wz);
+      if (!isBlockDestructible(targetId)) {
+        return false;
+      }
+      const ok = applyWorldEdit(wx, wy, wz, BlockId.Air);
+      if (ok) {
+        await storage.flush();
+      }
+      return ok;
+    },
+    placeBlockAt: async (wx, wy, wz, id) => {
+      const ok = applyWorldEdit(wx, wy, wz, id);
+      if (ok) {
+        await storage.flush();
+      }
+      return ok;
+    },
+    getBlockAt: (wx, wy, wz) => worldStore.getWorldBlock(wx, wy, wz),
+    flushStorage: () => storage.flush()
   };
 
   canvas.addEventListener('click', () => {
@@ -130,10 +185,12 @@ function bootstrapEngine(): void {
         playerState.vx = 0;
         playerState.vy = 0;
         playerState.vz = 0;
+        deltaStore.clearAll(newSeed, [0.5, 40, 0.5]);
+        storage.scheduleSave(deltaStore.serialize());
         chunkStreamer.resetWorld(newSeed);
       }
     },
-    DEFAULT_WORLD_SEED
+    deltaStore.getSeed()
   );
 
   inputManager.attach(canvas, {
@@ -173,16 +230,24 @@ function bootstrapEngine(): void {
 
     chunkStreamer.update(playerState.x, playerState.z);
 
-    if (!spawnedSafely && worldStore.hasChunk(worldToChunkCoord(playerState.x), worldToChunkCoord(playerState.z))) {
+    if (
+      !spawnedSafely &&
+      worldStore.hasChunk(worldToChunkCoord(playerState.x), worldToChunkCoord(playerState.z))
+    ) {
       const [sx, sy, sz] = findSafeSpawn(worldStore, 0, 0);
       playerState.x = sx;
       playerState.y = sy;
       playerState.z = sz;
       playerState.vy = 0;
       spawnedSafely = true;
+      deltaStore.setPlayerPos(sx, sy, sz);
+      storage.scheduleSave(deltaStore.serialize());
     }
 
-    if (spawnedSafely) {
+    if (
+      spawnedSafely &&
+      worldStore.hasChunk(worldToChunkCoord(playerState.x), worldToChunkCoord(playerState.z))
+    ) {
       const clampedDt = Math.min(rawDtSec, MAX_FRAME_DT);
       accumulator += clampedDt;
       inputManager.tickTimers(clampedDt);
@@ -209,6 +274,17 @@ function bootstrapEngine(): void {
           soundEngine.playLand();
         }
         accumulator -= FIXED_DT;
+      }
+
+      const movedDist = Math.hypot(
+        playerState.x - lastSavedPos[0],
+        playerState.y - lastSavedPos[1],
+        playerState.z - lastSavedPos[2]
+      );
+      if (movedDist > 0.5) {
+        lastSavedPos = [playerState.x, playerState.y, playerState.z];
+        deltaStore.setPlayerPos(playerState.x, playerState.y, playerState.z);
+        storage.scheduleSave(deltaStore.serialize());
       }
     }
 
@@ -259,6 +335,8 @@ function bootstrapEngine(): void {
   requestAnimationFrame(frame);
 
   window.addEventListener('beforeunload', () => {
+    void storage.flush();
+    storage.close();
     hud.dispose();
     inputManager.detach();
     soundEngine.dispose();
@@ -269,4 +347,4 @@ function bootstrapEngine(): void {
   });
 }
 
-bootstrapEngine();
+void bootstrapEngine();

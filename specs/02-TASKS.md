@@ -145,7 +145,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** `npm run build` y comprobación de tipos sin errores.
   - **Commit:** `feat(ui): implement crosshair, interactive hotbar and f3 debug overlay`
 
-- [ ] **T5.2 — Persistencia Ligera por Deltas en `IndexedDB`**
+- [x] **T5.2 — Persistencia Ligera por Deltas en `IndexedDB`**
   - **Archivos:** `src/game/world-storage.ts`, `tests/unit/world-storage.test.ts`.
   - **Acción:** Guardar en `IndexedDB` la semilla del mundo, posición del jugador y un mapa compacto de **deltas por chunk** (únicamente los bloques modificados por el jugador respecto a la generación procedural). Al cargar un chunk en `ChunkStreamer`, aplicar sus deltas guardados antes de enviarlo al `WorkerPool`. Añadir debounce de `500 ms` en escrituras a disco para cuidar el SSD.
   - **Verificación:** Tests unitarios de fusión `terreno procedural + mapa de deltas` y serialización.

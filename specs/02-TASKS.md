@@ -119,7 +119,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** Tests unitarios simulando eventos de teclado, límites de cabeceo (`pitch`) y reseteo en `blur`.
   - **Commit:** `feat(input): implement pointer-lock camera and input state manager`
 
-- [ ] **T4.2 — Motor de Físicas AABB por Ejes Separados y Spawning Seguro**
+- [x] **T4.2 — Motor de Físicas AABB por Ejes Separados y Spawning Seguro**
   - **Archivos:** `src/core/aabb-physics.ts`, `tests/unit/aabb-physics.test.ts`.
   - **Acción:** Implementar física del jugador en `src/core/` (desacoplada de Three.js): gravedad `-28 m/s²`, impulso de salto `9.2 m/s`, fricción horizontal, y resolución AABB contra `WorldStore` eje por eje (`Y` detectando `onGround`, luego `X`, luego `Z` con `EPSILON = 1e-4`). Añadir rutina de *Safe Spawn* que coloque al jugador sobre el bloque más alto en `(0, 0)` una vez cargado el chunk central.
   - **Verificación:** Tests unitarios comprueban que el jugador: (1) cae hasta aterrizar exactamente sobre `y + 1`, (2) no atraviesa paredes al correr en diagonal contra una esquina, (3) no puede saltar de nuevo en el aire (`!onGround`).

@@ -17,6 +17,7 @@ import { InputManager } from './game/input-manager';
 import { SoundEngine } from './game/sound-engine';
 import { BlockHighlight } from './renderer/block-highlight';
 import { DEFAULT_RENDER_DISTANCE, VoxelRenderer } from './renderer/voxel-renderer';
+import { HudOverlay } from './ui/hud';
 import { WorkerPool } from './workers/worker-pool';
 
 export const ENGINE_VERSION = '0.1.0';
@@ -115,7 +116,29 @@ function bootstrapEngine(): void {
     }
   });
 
+  const hud = new HudOverlay(
+    {
+      onPlayClick: () => {
+        soundEngine.unlock();
+        inputManager.requestPointerLock();
+      },
+      onResetWorld: (newSeed: number) => {
+        spawnedSafely = false;
+        playerState.x = 0.5;
+        playerState.y = 40;
+        playerState.z = 0.5;
+        playerState.vx = 0;
+        playerState.vy = 0;
+        playerState.vz = 0;
+        chunkStreamer.resetWorld(newSeed);
+      }
+    },
+    DEFAULT_WORLD_SEED
+  );
+
   inputManager.attach(canvas, {
+    onPointerLockChange: (locked) => hud.setPointerLocked(locked),
+    onDebugToggle: () => hud.toggleDebug(),
     onPrimaryAction: handleBreakBlock,
     onSecondaryAction: handlePlaceBlock
   });
@@ -228,12 +251,15 @@ function bootstrapEngine(): void {
         : null
     };
 
+    hud.update(window.__VOXEL_TELEMETRY__, snap.selectedSlot, now);
+
     requestAnimationFrame(frame);
   }
 
   requestAnimationFrame(frame);
 
   window.addEventListener('beforeunload', () => {
+    hud.dispose();
     inputManager.detach();
     soundEngine.dispose();
     blockHighlight.dispose();

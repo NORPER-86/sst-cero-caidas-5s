@@ -139,7 +139,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
 ## ÉPICA 5: HUD, Persistencia Delta (`IndexedDB`) y Certificación Local
 *Rama de trabajo: `feat/epic-5-hud-persistence-qa` -> Merge a `main` y Tag `v0.1.0`*
 
-- [ ] **T5.1 — HUD Minimalista, Hotbar Visual y Panel de Depuración (`F3`)**
+- [x] **T5.1 — HUD Minimalista, Hotbar Visual y Panel de Depuración (`F3`)**
   - **Archivos:** `src/ui/hud.ts`, `src/ui/styles.css`.
   - **Acción:** Construir superposición HTML/CSS sin impacto en FPS: cruceta central, *Hotbar* inferior de 7 ranuras mostrando icono/color del bloque y tecla activa, pantalla inicial "Haz clic para jugar / Controles" al no tener Pointer Lock, botón para reiniciar mundo/cambiar semilla, y panel conmutable con `F3` mostrando coordenadas, chunk actual, bloque apuntado, FPS, Draw Calls y geometrías en GPU.
   - **Verificación:** `npm run build` y comprobación de tipos sin errores.

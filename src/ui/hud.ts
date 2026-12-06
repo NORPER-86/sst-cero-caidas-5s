@@ -1,13 +1,32 @@
-import { HOTBAR_BLOCK_IDS, getBlockMeta } from '../core/blocks';
 import { worldToChunkCoord } from '../core/coords';
-import { BLOCK_PREVIEW_COLORS } from '../renderer/texture-array';
+import { SST_TOOLS } from '../core/tools/tool-belt';
 import type { VoxelTelemetry } from '../main';
 import './styles.css';
 
+export interface JoinFormValues {
+  readonly workerName: string;
+  readonly area: string;
+  readonly tournamentCode: string;
+  readonly mode: 'pc' | 'mobile';
+  readonly consent: boolean;
+}
+
 export interface HudCallbacks {
-  onPlayClick: () => void;
+  onPlayClick: (form?: JoinFormValues) => void;
   onResetWorld: (newSeed: number) => void;
   onSlotClick?: (slotIndex: number) => void;
+  onOpenAdmin?: () => void;
+  onFinishTurn?: () => void;
+}
+
+export interface SstHudState {
+  readonly health: number;
+  readonly score: number;
+  readonly multiplier: number;
+  readonly zoneLabel: string;
+  readonly missionTitle: string;
+  readonly missionObjective: string;
+  readonly daysWithoutAccidents: number;
 }
 
 export class HudOverlay {
@@ -18,10 +37,23 @@ export class HudOverlay {
   private readonly slotEls: HTMLDivElement[] = [];
   private readonly seedInput: HTMLInputElement;
 
+  private readonly healthFillEl: HTMLDivElement;
+  private readonly healthTextEl: HTMLSpanElement;
+  private readonly scoreTextEl: HTMLSpanElement;
+  private readonly zoneTextEl: HTMLSpanElement;
+  private readonly missionTitleEl: HTMLDivElement;
+  private readonly missionObjEl: HTMLDivElement;
+  private readonly daysTextEl: HTMLSpanElement;
+
+  private readonly workerInput: HTMLInputElement;
+  private readonly areaInput: HTMLInputElement;
+  private readonly codeInput: HTMLInputElement;
+  private readonly consentCheck: HTMLInputElement;
+
   private debugVisible = false;
   private lastDebugUpdateMs = 0;
 
-  constructor(callbacks: HudCallbacks, initialSeed: number) {
+  constructor(private readonly callbacks: HudCallbacks, initialSeed: number) {
     this.root = document.createElement('div');
     this.root.id = 'voxel-hud';
 
@@ -29,12 +61,59 @@ export class HudOverlay {
     crosshair.className = 'hud-crosshair';
     this.root.appendChild(crosshair);
 
+    // Top SST Status Bar
+    const topBar = document.createElement('div');
+    topBar.className = 'sst-top-bar';
+
+    const healthBox = document.createElement('div');
+    healthBox.className = 'sst-health-box';
+    const healthTrack = document.createElement('div');
+    healthTrack.className = 'sst-health-track';
+    this.healthFillEl = document.createElement('div');
+    this.healthFillEl.className = 'sst-health-fill';
+    this.healthFillEl.style.width = '100%';
+    healthTrack.appendChild(this.healthFillEl);
+    this.healthTextEl = document.createElement('span');
+    this.healthTextEl.textContent = 'Vida: 100%';
+    healthBox.append(this.healthTextEl, healthTrack);
+
+    const statsBox = document.createElement('div');
+    statsBox.className = 'sst-stats-box';
+    this.scoreTextEl = document.createElement('span');
+    this.scoreTextEl.textContent = 'Puntaje: 0 (x1)';
+    this.zoneTextEl = document.createElement('span');
+    this.zoneTextEl.textContent = 'Zona: Inducción';
+    this.daysTextEl = document.createElement('span');
+    this.daysTextEl.textContent = 'Días sin accidentes: 128';
+    const finishBtn = document.createElement('button');
+    finishBtn.type = 'button';
+    finishBtn.className = 'sst-mini-btn';
+    finishBtn.textContent = 'Finalizar Turno';
+    finishBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onFinishTurn?.();
+    });
+    statsBox.append(this.scoreTextEl, this.zoneTextEl, this.daysTextEl, finishBtn);
+
+    const missionBox = document.createElement('div');
+    missionBox.className = 'sst-mission-box';
+    this.missionTitleEl = document.createElement('div');
+    this.missionTitleEl.className = 'sst-mission-title';
+    this.missionTitleEl.textContent = '1. Inducción Segura (5S)';
+    this.missionObjEl = document.createElement('div');
+    this.missionObjEl.className = 'sst-mission-obj';
+    this.missionObjEl.textContent = 'Inspecciona (E) y controla peligros con tu cinturón 1-7.';
+    missionBox.append(this.missionTitleEl, this.missionObjEl);
+
+    topBar.append(healthBox, statsBox, missionBox);
+    this.root.appendChild(topBar);
+
     // F3 Debug Panel
     this.debugEl = document.createElement('div');
     this.debugEl.className = 'hud-debug';
     this.root.appendChild(this.debugEl);
 
-    // Hotbar
+    // 7-Slot SST Tool Belt
     const hotbarWrap = document.createElement('div');
     hotbarWrap.className = 'hud-hotbar-wrap';
 
@@ -44,11 +123,10 @@ export class HudOverlay {
 
     const hotbar = document.createElement('div');
     hotbar.className = 'hud-hotbar';
-    HOTBAR_BLOCK_IDS.forEach((blockId, idx) => {
-      const meta = getBlockMeta(blockId);
+    SST_TOOLS.forEach((tool, idx) => {
       const slot = document.createElement('div');
       slot.className = idx === 0 ? 'hud-slot active' : 'hud-slot';
-      slot.title = `${idx + 1}: ${meta.name}`;
+      slot.title = `${idx + 1}: ${tool.name} — ${tool.description}`;
 
       const key = document.createElement('span');
       key.className = 'hud-slot-key';
@@ -56,7 +134,13 @@ export class HudOverlay {
 
       const swatch = document.createElement('div');
       swatch.className = 'hud-slot-swatch';
-      swatch.style.backgroundColor = BLOCK_PREVIEW_COLORS[blockId] ?? '#888888';
+      swatch.style.backgroundColor = tool.color;
+      swatch.textContent = tool.shortLabel;
+
+      slot.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        this.callbacks.onSlotClick?.(idx);
+      });
 
       slot.appendChild(key);
       slot.appendChild(swatch);
@@ -66,7 +150,7 @@ export class HudOverlay {
     hotbarWrap.appendChild(hotbar);
     this.root.appendChild(hotbarWrap);
 
-    // Pause / Start Overlay
+    // Pause / Join Overlay
     this.pauseEl = document.createElement('div');
     this.pauseEl.className = 'hud-pause-overlay';
 
@@ -74,29 +158,72 @@ export class HudOverlay {
     card.className = 'hud-pause-card';
 
     const title = document.createElement('h1');
-    title.textContent = 'Voxel Web Foundation';
+    title.textContent = 'Misión Cero Caídas & 5S (ARL SURA)';
 
     const subtitle = document.createElement('p');
-    subtitle.textContent = 'Haz clic para jugar y capturar el ratón. Pulsa Esc para pausar.';
+    subtitle.textContent = 'Inspecciona, corrige peligros en la fuente y cuida tu vida y la de tus compañeros.';
+
+    const joinGrid = document.createElement('div');
+    joinGrid.className = 'sst-join-grid';
+
+    this.workerInput = document.createElement('input');
+    this.workerInput.placeholder = 'Tu nombre completo';
+    this.workerInput.value = 'Trabajador Demo';
+
+    this.areaInput = document.createElement('input');
+    this.areaInput.placeholder = 'Área (ej. Bodega, Oficina)';
+    this.areaInput.value = 'Bodega';
+
+    this.codeInput = document.createElement('input');
+    this.codeInput.placeholder = 'Código Torneo (opcional)';
+
+    const consentLabel = document.createElement('label');
+    consentLabel.className = 'sst-check-label';
+    this.consentCheck = document.createElement('input');
+    this.consentCheck.type = 'checkbox';
+    this.consentCheck.checked = true;
+    consentLabel.append(
+      this.consentCheck,
+      document.createTextNode(' Autorizo registro de puntaje y capacitación (Ley 1581).')
+    );
+
+    joinGrid.append(this.workerInput, this.areaInput, this.codeInput, consentLabel);
 
     const controls = document.createElement('ul');
     controls.className = 'hud-controls-list';
     controls.innerHTML = [
-      '<li><strong>WASD</strong>: Moverse &nbsp;|&nbsp; <strong>Shift</strong>: Correr &nbsp;|&nbsp; <strong>Espacio</strong>: Saltar</li>',
-      '<li><strong>Clic Izq.</strong>: Romper bloque &nbsp;|&nbsp; <strong>Clic Der.</strong>: Colocar bloque</li>',
-      '<li><strong>1-7 / Rueda</strong>: Cambiar bloque &nbsp;|&nbsp; <strong>F3</strong>: Panel técnico</li>'
+      '<li><strong>PC:</strong> WASD mover · Shift correr · Espacio saltar · <strong>E</strong> inspeccionar · <strong>Clic Izq</strong> usar herramienta</li>',
+      '<li><strong>Celular:</strong> Palanca izquierda · Arrastre derecho cámara · Botones táctiles en pantalla</li>'
     ].join('');
 
     const actions = document.createElement('div');
     actions.className = 'hud-actions';
 
-    const playBtn = document.createElement('button');
-    playBtn.type = 'button';
-    playBtn.className = 'hud-btn hud-btn-primary';
-    playBtn.textContent = 'Haz clic para jugar';
-    playBtn.addEventListener('click', (e) => {
+    const playPcBtn = document.createElement('button');
+    playPcBtn.type = 'button';
+    playPcBtn.className = 'hud-btn hud-btn-primary';
+    playPcBtn.textContent = 'Jugar en PC';
+    playPcBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      callbacks.onPlayClick();
+      callbacks.onPlayClick(this.readJoinValues('pc'));
+    });
+
+    const playMobileBtn = document.createElement('button');
+    playMobileBtn.type = 'button';
+    playMobileBtn.className = 'hud-btn hud-btn-primary';
+    playMobileBtn.textContent = 'Jugar Modo Táctil (Palanca + Botones)';
+    playMobileBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onPlayClick(this.readJoinValues('mobile'));
+    });
+
+    const adminBtn = document.createElement('button');
+    adminBtn.type = 'button';
+    adminBtn.className = 'hud-btn hud-btn-secondary';
+    adminBtn.textContent = 'Panel Administrador (Torneos)';
+    adminBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onOpenAdmin?.();
     });
 
     const seedRow = document.createElement('div');
@@ -124,18 +251,24 @@ export class HudOverlay {
 
     seedRow.appendChild(this.seedInput);
     seedRow.appendChild(resetBtn);
-    actions.appendChild(playBtn);
-    actions.appendChild(seedRow);
+    actions.append(playPcBtn, playMobileBtn, adminBtn, seedRow);
 
-    card.appendChild(title);
-    card.appendChild(subtitle);
-    card.appendChild(controls);
-    card.appendChild(actions);
+    card.append(title, subtitle, joinGrid, controls, actions);
     this.pauseEl.appendChild(card);
     this.root.appendChild(this.pauseEl);
 
     document.body.appendChild(this.root);
     this.setSelectedSlot(0);
+  }
+
+  private readJoinValues(mode: 'pc' | 'mobile'): JoinFormValues {
+    return {
+      workerName: this.workerInput.value.trim() || 'Trabajador Demo',
+      area: this.areaInput.value.trim() || 'Bodega',
+      tournamentCode: this.codeInput.value.trim().toUpperCase(),
+      mode,
+      consent: this.consentCheck.checked
+    };
   }
 
   setPointerLocked(locked: boolean): void {
@@ -146,8 +279,20 @@ export class HudOverlay {
     for (let i = 0; i < this.slotEls.length; i++) {
       this.slotEls[i]?.classList.toggle('active', i === slotIndex);
     }
-    const blockId = HOTBAR_BLOCK_IDS[slotIndex] ?? HOTBAR_BLOCK_IDS[0]!;
-    this.selectedLabelEl.textContent = getBlockMeta(blockId).name;
+    const tool = SST_TOOLS[slotIndex] ?? SST_TOOLS[0]!;
+    this.selectedLabelEl.textContent = `${tool.name} — ${tool.description}`;
+  }
+
+  updateSstHud(state: SstHudState): void {
+    this.healthFillEl.style.width = `${state.health}%`;
+    this.healthFillEl.style.background =
+      state.health > 60 ? '#22c55e' : state.health > 30 ? '#f59e0b' : '#ef4444';
+    this.healthTextEl.textContent = `Vida: ${state.health}%`;
+    this.scoreTextEl.textContent = `Puntaje: ${state.score} (x${state.multiplier})`;
+    this.zoneTextEl.textContent = `Zona: ${state.zoneLabel}`;
+    this.daysTextEl.textContent = `Días sin accidentes: ${state.daysWithoutAccidents}`;
+    this.missionTitleEl.textContent = state.missionTitle;
+    this.missionObjEl.textContent = state.missionObjective;
   }
 
   toggleDebug(): void {
@@ -158,26 +303,26 @@ export class HudOverlay {
   update(telemetry: VoxelTelemetry, selectedSlot: number, nowMs: number): void {
     this.setSelectedSlot(selectedSlot);
 
-    if (!this.debugVisible || nowMs - this.lastDebugUpdateMs < 100) {
+    if (!this.debugVisible || nowMs - this.lastDebugUpdateMs < 150) {
       return;
     }
     this.lastDebugUpdateMs = nowMs;
 
     const [px, py, pz] = telemetry.playerPos;
-    const cx = worldToChunkCoord(px);
-    const cz = worldToChunkCoord(pz);
+    const cx = worldToChunkCoord(Math.floor(px));
+    const cz = worldToChunkCoord(Math.floor(pz));
     const targetText = telemetry.targetedBlock
-      ? `${telemetry.targetedBlock.x}, ${telemetry.targetedBlock.y}, ${telemetry.targetedBlock.z} (${getBlockMeta(telemetry.targetedBlock.id).name})`
+      ? `[${telemetry.targetedBlock.x}, ${telemetry.targetedBlock.y}, ${telemetry.targetedBlock.z}] id=${telemetry.targetedBlock.id}`
       : 'Ninguno';
 
     this.debugEl.innerHTML = [
-      `<div><strong>FPS:</strong> ${telemetry.fps} (${telemetry.frameTimeMs.toFixed(1)} ms)</div>`,
-      `<div><strong>Pos:</strong> ${px.toFixed(2)}, ${py.toFixed(2)}, ${pz.toFixed(2)}</div>`,
-      `<div><strong>Chunk:</strong> (${cx}, ${cz}) | Cargados: ${telemetry.loadedChunks}</div>`,
-      `<div><strong>Bloque:</strong> ${targetText}</div>`,
-      `<div><strong>Draw Calls:</strong> ${telemetry.drawCalls} | Tri: ${telemetry.triangles}</div>`,
-      `<div><strong>Geometrías GPU:</strong> ${telemetry.gpuGeometries}</div>`
-    ].join('');
+      `<strong>SST Voxel Engine</strong> | WebGL ${telemetry.webglVersion}`,
+      `FPS: <strong>${telemetry.fps.toFixed(1)}</strong> (${telemetry.frameTimeMs.toFixed(1)} ms)`,
+      `Chunks: ${telemetry.loadedChunks} | Draw Calls: ${telemetry.drawCalls} | Triángulos: ${telemetry.triangles}`,
+      `Geometrías GPU: ${telemetry.gpuGeometries}`,
+      `Posición: (${px.toFixed(2)}, ${py.toFixed(2)}, ${pz.toFixed(2)}) | Chunk: (${cx}, ${cz})`,
+      `Bloque apuntado: ${targetText}`
+    ].join('<br>');
   }
 
   dispose(): void {

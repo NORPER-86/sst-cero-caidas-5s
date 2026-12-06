@@ -30,6 +30,7 @@ export class InputManager {
   private onDebugToggleCallback?: () => void;
   private onPrimaryActionCallback?: () => void;
   private onSecondaryActionCallback?: () => void;
+  private onInspectCallback?: () => void;
 
   private readonly boundKeyDown = (e: KeyboardEvent): void => this.handleKeyDown(e.code, e.repeat);
   private readonly boundKeyUp = (e: KeyboardEvent): void => this.handleKeyUp(e.code);
@@ -75,6 +76,7 @@ export class InputManager {
       onDebugToggle?: () => void;
       onPrimaryAction?: () => void;
       onSecondaryAction?: () => void;
+      onInspect?: () => void;
     }
   ): void {
     this.element = element;
@@ -82,6 +84,7 @@ export class InputManager {
     this.onDebugToggleCallback = callbacks?.onDebugToggle;
     this.onPrimaryActionCallback = callbacks?.onPrimaryAction;
     this.onSecondaryActionCallback = callbacks?.onSecondaryAction;
+    this.onInspectCallback = callbacks?.onInspect;
 
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
@@ -140,6 +143,11 @@ export class InputManager {
       return;
     }
 
+    if (code === 'KeyE' && !repeat) {
+      this.onInspectCallback?.();
+      return;
+    }
+
     if (!this.keys.has(code)) {
       this.keys.add(code);
       if (code === 'Space') {
@@ -186,6 +194,14 @@ export class InputManager {
   setOrientation(yaw: number, pitch: number): void {
     this.yaw = yaw;
     this.pitch = Math.max(-MAX_PITCH_RAD, Math.min(MAX_PITCH_RAD, pitch));
+  }
+
+  applyLookDelta(deltaYaw: number, deltaPitch: number): void {
+    this.setOrientation(this.yaw + deltaYaw, this.pitch + deltaPitch);
+  }
+
+  triggerJumpBuffer(): void {
+    this.jumpBufferRemaining = JUMP_BUFFER_SECONDS;
   }
 
   clearKeys(): void {

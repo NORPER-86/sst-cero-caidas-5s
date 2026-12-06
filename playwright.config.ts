@@ -20,10 +20,18 @@ export default defineConfig({
       ]
     }
   },
-  webServer: {
-    command: 'npm run dev',
-    url: 'http://localhost:5173',
-    reuseExistingServer: true,
-    timeout: 30_000
-  }
+  webServer: [
+    {
+      command: 'npm run dev',
+      url: 'http://localhost:5173',
+      reuseExistingServer: true,
+      timeout: 30_000
+    },
+    {
+      command: 'npm run server',
+      url: 'http://localhost:5174/api/health',
+      reuseExistingServer: true,
+      timeout: 15_000
+    }
+  ]
 });

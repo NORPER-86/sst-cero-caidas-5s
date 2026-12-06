@@ -96,7 +96,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** `npm run typecheck && npm run build`.
   - **Commit:** `feat(renderer): build glsl3 DataArrayTexture shader without uv bleeding`
 
-- [ ] **T3.2 — Escena WebGL 2.0, `ChunkMeshManager` y Prevención de Fugas de VRAM**
+- [x] **T3.2 — Escena WebGL 2.0, `ChunkMeshManager` y Prevención de Fugas de VRAM**
   - **Archivos:** `src/renderer/voxel-renderer.ts`, `src/renderer/chunk-mesh-manager.ts`.
   - **Acción:** Configurar `WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })`, cielo celeste con niebla sincronizada al radio de dibujado. En `ChunkMeshManager`: crear/reemplazar `THREE.BufferGeometry` con atributos `position`, `normal`, `uv`, `aTexLayer`, `color` y ejecutar **siempre** `oldGeometry.dispose()` al actualizar o descargar un chunk. Si un chunk tiene `vertexCount === 0`, no crear `THREE.Mesh`.
   - **Verificación:** Prueba de estrés unitaria/integración que actualiza y elimina 100 chunks verificando que el contador de geometrías no crece indefinidamente.

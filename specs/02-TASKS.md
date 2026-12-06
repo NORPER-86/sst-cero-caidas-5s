@@ -177,7 +177,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** `npm run verify` en verde y tests unitarios de frustum/texel snapping.
   - **Commit:** `feat(shadows): add texel-snapped orthographic shadow pass with pcf filtering`
 
-- [ ] **T6.3 — Iluminación Estilizada Vibrante, Micro-Variación de Terreno y Antialiasing**
+- [x] **T6.3 — Iluminación Estilizada Vibrante, Micro-Variación de Terreno y Antialiasing**
   - **Archivos:** `src/renderer/chunk-material.ts`, `src/renderer/voxel-renderer.ts`, `src/renderer/texture-array.ts`.
   - **Acción:** Activar `antialias: true` en `WebGLRenderer`, ajustar `toneMappingExposure`, añadir luz de rebote estilizada, Rim/Fresnel sutil en siluetas, contraste de AO optimizado, niebla atmosférica por altura/distancia y micro-variación cromática por coordenada de mundo para romper repetición en terreno.
   - **Verificación:** `npm run verify` en verde.

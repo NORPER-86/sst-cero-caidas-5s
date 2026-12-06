@@ -12,6 +12,7 @@ out float vLayer;
 out vec3 vNormal;
 out vec3 vColor;
 out float vFogDepth;
+out vec3 vWorldPos;
 out vec4 vShadowCoord;
 
 void main() {
@@ -21,6 +22,7 @@ void main() {
   vColor = color;
 
   vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+  vWorldPos = worldPosition.xyz;
   float cosTheta = max(dot(normalize(normal), normalize(uSunDirection)), 0.0);
   float normalOffset = 0.035 * (1.0 - cosTheta) + 0.015;
   vec4 biasedWorldPos = worldPosition + vec4(normal * normalOffset, 0.0);
@@ -54,9 +56,27 @@ in float vLayer;
 in vec3 vNormal;
 in vec3 vColor;
 in float vFogDepth;
+in vec3 vWorldPos;
 in vec4 vShadowCoord;
 
 out vec4 outColor;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float valueNoise2D(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
 
 float sampleShadowPCF(vec4 shadowCoord, float sunDot) {
   if (uShadowEnabled < 0.5 || sunDot <= 0.0) {
@@ -95,19 +115,32 @@ void main() {
   vec4 texel = texture(uTextureArray, vec3(vUv, floor(vLayer + 0.5)));
 
   vec3 n = normalize(vNormal);
-  float sunDot = max(dot(n, normalize(uSunDirection)), 0.0);
+  vec3 sunDir = normalize(uSunDirection);
+  vec3 viewDir = normalize(cameraPosition - vWorldPos);
+  float sunDot = max(dot(n, sunDir), 0.0);
   float shadowFactor = sampleShadowPCF(vShadowCoord, sunDot);
 
-  // Hemispheric ambient light (sky vs ground bounce) + directional solar/lunar key light
+  // Subtle world-space organic variation to break up flat voxel repetition
+  float macroNoise = valueNoise2D(vWorldPos.xz * 0.075);
+  vec3 albedo = texel.rgb * mix(0.955, 1.055, macroNoise);
+
+  // Stylized vibrant lighting: hemispheric sky/ground + soft wrap bounce + shadowed sun key + rim highlight
   float hemiMix = n.y * 0.5 + 0.5;
   vec3 ambient = mix(uGroundAmbient, uSkyAmbient, hemiMix);
-  vec3 lighting = ambient + uSunColor * sunDot * uSunIntensity * shadowFactor;
+  float wrapBounce = max((dot(n, sunDir) + 0.28) / 1.28, 0.0) * 0.1;
+  float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 3.4);
+  vec3 rimLight = uSunColor * fresnel * sunDot * shadowFactor * uSunIntensity * 0.16;
 
-  // Apply vertex Ambient Occlusion
-  vec3 litColor = texel.rgb * lighting * vColor;
+  vec3 lighting = ambient + uSunColor * (sunDot * shadowFactor + wrapBounce) * uSunIntensity + rimLight;
 
-  // Distance fog synchronized with render distance
-  float fogFactor = smoothstep(uFogNear, uFogFar, vFogDepth);
+  // Apply vertex Ambient Occlusion with slightly richer crevice contrast
+  vec3 ao = pow(clamp(vColor, 0.0, 1.0), vec3(1.15));
+  vec3 litColor = albedo * lighting * ao;
+
+  // Atmospheric distance + subtle valley height fog synchronized with sky horizon
+  float distFog = smoothstep(uFogNear, uFogFar, vFogDepth);
+  float valleyHaze = exp(-max(vWorldPos.y - 10.0, 0.0) * 0.045) * 0.14 * smoothstep(14.0, uFogFar * 0.75, vFogDepth);
+  float fogFactor = clamp(max(distFog, valleyHaze), 0.0, 1.0);
   vec3 finalColor = mix(litColor, uFogColor, fogFactor);
 
   outColor = vec4(finalColor, 1.0);

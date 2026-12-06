@@ -113,7 +113,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
 ## ÉPICA 4: Jugador en Primera Persona, Físicas AABB y Edición DDA
 *Rama de trabajo: `feat/epic-4-gameplay-physics` -> Merge a `main` al cerrar T4.3*
 
-- [ ] **T4.1 — `InputManager` (Pointer Lock, Teclado y Hotbar)**
+- [x] **T4.1 — `InputManager` (Pointer Lock, Teclado y Hotbar)**
   - **Archivos:** `src/game/input-manager.ts`, `tests/unit/input-manager.test.ts`.
   - **Acción:** Capturar `PointerLock`, rotación `yaw`/`pitch` (limitando `pitch` a `±89.9°`), teclas `WASD`, `Space` (salto), `ShiftLeft` (sprint), rueda del ratón y teclas `1..7` para bloque activo. Limpiar todos los estados de teclas presionadas en eventos `blur` y `pointerlockchange` para evitar que el jugador camine solo al salir con `Esc` o `Alt+Tab`.
   - **Verificación:** Tests unitarios simulando eventos de teclado, límites de cabeceo (`pitch`) y reseteo en `blur`.

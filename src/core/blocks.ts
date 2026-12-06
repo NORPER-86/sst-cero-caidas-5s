@@ -6,7 +6,23 @@ export const BlockId = {
   Grass: 4,
   Sand: 5,
   Wood: 6,
-  Leaves: 7
+  Leaves: 7,
+  Concrete: 8,
+  TileFloor: 9,
+  WallBlock: 10,
+  Glass: 11,
+  CardboardBox: 12,
+  Shelf: 13,
+  LuminaireOn: 14,
+  LuminaireOff: 15,
+  HazardCrate: 16,
+  BinWhite: 17,
+  BinBlack: 18,
+  BinGreen: 19,
+  BinRed: 20,
+  EmergencyExit: 21,
+  Extinguisher: 22,
+  ToolBoard: 23
 } as const;
 
 export type BlockId = (typeof BlockId)[keyof typeof BlockId];
@@ -20,13 +36,29 @@ export const TextureLayer = {
   Sand: 5,
   WoodBark: 6,
   WoodTop: 7,
-  Leaves: 8
+  Leaves: 8,
+  Concrete: 9,
+  TileFloor: 10,
+  WallBlock: 11,
+  Glass: 12,
+  CardboardBox: 13,
+  Shelf: 14,
+  LuminaireOn: 15,
+  LuminaireOff: 16,
+  HazardCrate: 17,
+  BinWhite: 18,
+  BinBlack: 19,
+  BinGreen: 20,
+  BinRed: 21,
+  EmergencyExit: 22,
+  Extinguisher: 23,
+  ToolBoard: 24
 } as const;
 
 export type TextureLayer = (typeof TextureLayer)[keyof typeof TextureLayer];
 
-export const TEXTURE_LAYER_COUNT = 9;
-export const BLOCK_COUNT = 8;
+export const TEXTURE_LAYER_COUNT = 25;
+export const BLOCK_COUNT = 24;
 
 export interface BlockMeta {
   readonly id: BlockId;
@@ -50,38 +82,30 @@ const AIR_META: BlockMeta = Object.freeze({
   bottomLayer: TextureLayer.Stone
 });
 
+function solidBlock(
+  id: BlockId,
+  name: string,
+  layer: TextureLayer,
+  isDestructible = true,
+  isOpaque = true
+): BlockMeta {
+  return Object.freeze({
+    id,
+    name,
+    isSolid: true,
+    isOpaque,
+    isDestructible,
+    topLayer: layer,
+    sideLayer: layer,
+    bottomLayer: layer
+  });
+}
+
 export const BLOCK_REGISTRY: readonly BlockMeta[] = Object.freeze([
   AIR_META,
-  Object.freeze({
-    id: BlockId.Bedrock,
-    name: 'Bedrock',
-    isSolid: true,
-    isOpaque: true,
-    isDestructible: false,
-    topLayer: TextureLayer.Bedrock,
-    sideLayer: TextureLayer.Bedrock,
-    bottomLayer: TextureLayer.Bedrock
-  }),
-  Object.freeze({
-    id: BlockId.Stone,
-    name: 'Stone',
-    isSolid: true,
-    isOpaque: true,
-    isDestructible: true,
-    topLayer: TextureLayer.Stone,
-    sideLayer: TextureLayer.Stone,
-    bottomLayer: TextureLayer.Stone
-  }),
-  Object.freeze({
-    id: BlockId.Dirt,
-    name: 'Dirt',
-    isSolid: true,
-    isOpaque: true,
-    isDestructible: true,
-    topLayer: TextureLayer.Dirt,
-    sideLayer: TextureLayer.Dirt,
-    bottomLayer: TextureLayer.Dirt
-  }),
+  solidBlock(BlockId.Bedrock, 'Bedrock', TextureLayer.Bedrock, false),
+  solidBlock(BlockId.Stone, 'Stone', TextureLayer.Stone),
+  solidBlock(BlockId.Dirt, 'Dirt', TextureLayer.Dirt),
   Object.freeze({
     id: BlockId.Grass,
     name: 'Grass',
@@ -92,16 +116,7 @@ export const BLOCK_REGISTRY: readonly BlockMeta[] = Object.freeze([
     sideLayer: TextureLayer.GrassSide,
     bottomLayer: TextureLayer.Dirt
   }),
-  Object.freeze({
-    id: BlockId.Sand,
-    name: 'Sand',
-    isSolid: true,
-    isOpaque: true,
-    isDestructible: true,
-    topLayer: TextureLayer.Sand,
-    sideLayer: TextureLayer.Sand,
-    bottomLayer: TextureLayer.Sand
-  }),
+  solidBlock(BlockId.Sand, 'Sand', TextureLayer.Sand),
   Object.freeze({
     id: BlockId.Wood,
     name: 'Wood',
@@ -112,16 +127,23 @@ export const BLOCK_REGISTRY: readonly BlockMeta[] = Object.freeze([
     sideLayer: TextureLayer.WoodBark,
     bottomLayer: TextureLayer.WoodTop
   }),
-  Object.freeze({
-    id: BlockId.Leaves,
-    name: 'Leaves',
-    isSolid: true,
-    isOpaque: true,
-    isDestructible: true,
-    topLayer: TextureLayer.Leaves,
-    sideLayer: TextureLayer.Leaves,
-    bottomLayer: TextureLayer.Leaves
-  })
+  solidBlock(BlockId.Leaves, 'Leaves', TextureLayer.Leaves),
+  solidBlock(BlockId.Concrete, 'Concreto Pulido', TextureLayer.Concrete, false),
+  solidBlock(BlockId.TileFloor, 'Cerámica Oficina', TextureLayer.TileFloor, false),
+  solidBlock(BlockId.WallBlock, 'Pared', TextureLayer.WallBlock, true),
+  solidBlock(BlockId.Glass, 'Ventana / Claraboya', TextureLayer.Glass, false, false),
+  solidBlock(BlockId.CardboardBox, 'Caja en Pasillo', TextureLayer.CardboardBox, true),
+  solidBlock(BlockId.Shelf, 'Estantería', TextureLayer.Shelf, false),
+  solidBlock(BlockId.LuminaireOn, 'Luminaria Encendida', TextureLayer.LuminaireOn, false),
+  solidBlock(BlockId.LuminaireOff, 'Luminaria Fundida', TextureLayer.LuminaireOff, false),
+  solidBlock(BlockId.HazardCrate, 'Estiba Rota', TextureLayer.HazardCrate, true),
+  solidBlock(BlockId.BinWhite, 'Caneca Blanca', TextureLayer.BinWhite, false),
+  solidBlock(BlockId.BinBlack, 'Caneca Negra', TextureLayer.BinBlack, false),
+  solidBlock(BlockId.BinGreen, 'Caneca Verde', TextureLayer.BinGreen, false),
+  solidBlock(BlockId.BinRed, 'Residuo Peligroso', TextureLayer.BinRed, false),
+  solidBlock(BlockId.EmergencyExit, 'Salida de Emergencia', TextureLayer.EmergencyExit, false),
+  solidBlock(BlockId.Extinguisher, 'Extintor', TextureLayer.Extinguisher, false),
+  solidBlock(BlockId.ToolBoard, 'Tablero de Herramientas', TextureLayer.ToolBoard, false)
 ]);
 
 export const HOTBAR_BLOCK_IDS: readonly BlockId[] = Object.freeze([

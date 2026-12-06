@@ -65,7 +65,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** Tests unitarios comprueban que generar el mismo `(cx, cz, seed)` dos veces produce `Uint8Array` idénticos byte a byte y que `y = 0` es 100% `Bedrock`.
   - **Commit:** `feat(worldgen): implement seeded fbm terrain and deterministic trees`
 
-- [ ] **T2.2 — Algoritmo de Greedy Meshing + Ambient Occlusion por Vértice**
+- [x] **T2.2 — Algoritmo de Greedy Meshing + Ambient Occlusion por Vértice**
   - **Archivos:** `src/core/greedy-mesher.ts`, `tests/unit/greedy-mesher.test.ts`.
   - **Acción:** Implementar el mallador sobre el buffer `paddedVoxels` (`18x64x18`) para las 6 direcciones (`±X`, `±Y`, `±Z`):
     1. Descartar caras adyacentes a bloques opacos (*Face Culling*).

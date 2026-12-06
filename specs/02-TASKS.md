@@ -36,19 +36,19 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
 ## ÉPICA 1: Núcleo Voxel Determinista (Zero-Three.js)
 *Rama de trabajo: `feat/epic-1-voxel-core` -> Merge a `main` al cerrar T1.3*
 
-- [ ] **T1.1 — PRNG Determinista (`Mulberry32`) y Registro de Bloques (`BlockRegistry`)**
+- [x] **T1.1 — PRNG Determinista (`Mulberry32`) y Registro de Bloques (`BlockRegistry`)**
   - **Archivos:** `src/core/rng.ts`, `src/core/blocks.ts`, `tests/unit/blocks.test.ts`.
   - **Acción:** Implementar generador pseudoaleatorio determinista por semilla de 32 bits (prohibido usar `Math.random()`). Definir `BlockId` (`0..7`) y metadatos inmutables: nombre, `isSolid`, `isOpaque`, `isDestructible` (`Bedrock = false`), e índices de capa de textura (`topLayer`, `sideLayer`, `bottomLayer`).
   - **Verificación:** Tests unitarios comprueban determinismo exacto de secuencias con igual semilla y propiedades de los 8 bloques.
   - **Commit:** `feat(core): add deterministic mulberry32 rng and block registry`
 
-- [ ] **T1.2 — `VoxelChunk` (`Uint8Array`) y Matemática Euclidiana de Coordenadas**
+- [x] **T1.2 — `VoxelChunk` (`Uint8Array`) y Matemática Euclidiana de Coordenadas**
   - **Archivos:** `src/core/coords.ts`, `src/core/chunk.ts`, `tests/unit/chunk-coords.test.ts`.
   - **Acción:** Implementar conversiones `worldToChunkCoord`, `worldToLocalCoord`, `chunkKey(cx, cz)` y clase `VoxelChunk` sobre `Uint8Array(65536)` con `getBlock`, `setBlock` y control de límites en `Y` (`< 0` devuelve `Bedrock`, `>= 64` devuelve `Air`).
   - **Verificación:** Tests unitarios exhaustivos en coordenadas negativas (`-1`, `-16`, `-17`), bordes (`0`, `15`, `63`) y tamaño exacto de buffer (`byteLength === 65536`).
   - **Commit:** `feat(core): implement flat Uint8Array chunk and euclidean coordinates`
 
-- [ ] **T1.3 — `WorldStore` y Extracción de Volumen con Padding (`18x64x18`)**
+- [x] **T1.3 — `WorldStore` y Extracción de Volumen con Padding (`18x64x18`)**
   - **Archivos:** `src/core/world-store.ts`, `tests/unit/world-store.test.ts`.
   - **Acción:** Implementar almacén de chunks en memoria (`Map<string, VoxelChunk>`), lectura/escritura global `getWorldBlock(wx, wy, wz)` / `setWorldBlock(wx, wy, wz, id)` que devuelve qué chunks vecinos (`±X`, `±Z`) fueron afectados si se edita un bloque en `localX === 0 | 15` o `localZ === 0 | 15`. Implementar `extractPaddedChunk(cx, cz): Uint8Array` (`18 * 64 * 18 = 20,736 bytes`) para alimentar al mallador sin costuras entre chunks.
   - **Verificación:** Tests unitarios verifican detección de invalidación de chunks colindantes en esquinas (hasta 3 chunks) y exactitud del volumen con padding. Merge a `main`.

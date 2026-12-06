@@ -36,7 +36,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
 ## ÉPICA 1: Núcleo Voxel Determinista (Zero-Three.js)
 *Rama de trabajo: `feat/epic-1-voxel-core` -> Merge a `main` al cerrar T1.3*
 
-- [ ] **T1.1 — PRNG Determinista (`Mulberry32`) y Registro de Bloques (`BlockRegistry`)**
+- [x] **T1.1 — PRNG Determinista (`Mulberry32`) y Registro de Bloques (`BlockRegistry`)**
   - **Archivos:** `src/core/rng.ts`, `src/core/blocks.ts`, `tests/unit/blocks.test.ts`.
   - **Acción:** Implementar generador pseudoaleatorio determinista por semilla de 32 bits (prohibido usar `Math.random()`). Definir `BlockId` (`0..7`) y metadatos inmutables: nombre, `isSolid`, `isOpaque`, `isDestructible` (`Bedrock = false`), e índices de capa de textura (`topLayer`, `sideLayer`, `bottomLayer`).
   - **Verificación:** Tests unitarios comprueban determinismo exacto de secuencias con igual semilla y propiedades de los 8 bloques.

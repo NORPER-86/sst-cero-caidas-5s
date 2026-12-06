@@ -103,4 +103,20 @@ export class ChunkMeshManager {
     }
     this.meshes.clear();
   }
+
+  setShadowCullBounds(centerX: number, centerZ: number, radius: number): void {
+    const rSq = radius * radius;
+    const halfChunk = CHUNK_SIZE_X * 0.5;
+    for (const mesh of this.meshes.values()) {
+      const dx = mesh.position.x + halfChunk - centerX;
+      const dz = mesh.position.z + halfChunk - centerZ;
+      mesh.visible = dx * dx + dz * dz <= rSq;
+    }
+  }
+
+  restoreAllVisibility(): void {
+    for (const mesh of this.meshes.values()) {
+      mesh.visible = true;
+    }
+  }
 }

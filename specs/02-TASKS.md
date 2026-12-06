@@ -171,7 +171,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** `npm run verify` en verde con tests unitarios de `day-night.ts`.
   - **Commit:** `feat(visuals): add dynamic day-night cycle and procedural sky dome`
 
-- [ ] **T6.2 — Sombras Suaves en Tiempo Real (`ShadowPass` + PCF 4-tap)**
+- [x] **T6.2 — Sombras Suaves en Tiempo Real (`ShadowPass` + PCF 4-tap)**
   - **Archivos:** `src/renderer/shadow-pass.ts`, `src/renderer/chunk-material.ts`, `src/renderer/chunk-mesh-manager.ts`, `src/renderer/voxel-renderer.ts`, `tests/unit/shadow-pass.test.ts`.
   - **Acción:** Implementar pase de sombra ortográfico con `DepthTexture` (`1536x1536`), *texel snapping* alrededor de la cámara para cero parpadeo, renderizado de profundidad acotado a chunks cercanos al jugador y muestreo PCF 4-tap suave en `chunk-material.ts` con desvanecimiento en bordes.
   - **Verificación:** `npm run verify` en verde y tests unitarios de frustum/texel snapping.

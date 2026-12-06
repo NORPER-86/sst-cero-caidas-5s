@@ -4,11 +4,15 @@ import type { DayNightState } from '../core/day-night';
 const VERTEX_SHADER = /* glsl */ `
 in float aTexLayer;
 
+uniform mat4 uShadowMatrix;
+uniform vec3 uSunDirection;
+
 out vec2 vUv;
 out float vLayer;
 out vec3 vNormal;
 out vec3 vColor;
 out float vFogDepth;
+out vec4 vShadowCoord;
 
 void main() {
   vUv = uv;
@@ -16,7 +20,13 @@ void main() {
   vNormal = normal;
   vColor = color;
 
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+  float cosTheta = max(dot(normalize(normal), normalize(uSunDirection)), 0.0);
+  float normalOffset = 0.035 * (1.0 - cosTheta) + 0.015;
+  vec4 biasedWorldPos = worldPosition + vec4(normal * normalOffset, 0.0);
+  vShadowCoord = uShadowMatrix * biasedWorldPos;
+
+  vec4 mvPosition = viewMatrix * worldPosition;
   vFogDepth = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
 }
@@ -27,6 +37,9 @@ precision highp float;
 precision highp sampler2DArray;
 
 uniform sampler2DArray uTextureArray;
+uniform sampler2D uShadowMap;
+uniform float uShadowTexelSize;
+uniform float uShadowEnabled;
 uniform vec3 uSunDirection;
 uniform vec3 uSunColor;
 uniform float uSunIntensity;
@@ -41,19 +54,54 @@ in float vLayer;
 in vec3 vNormal;
 in vec3 vColor;
 in float vFogDepth;
+in vec4 vShadowCoord;
 
 out vec4 outColor;
+
+float sampleShadowPCF(vec4 shadowCoord, float sunDot) {
+  if (uShadowEnabled < 0.5 || sunDot <= 0.0) {
+    return 1.0;
+  }
+
+  vec3 projCoords = shadowCoord.xyz / shadowCoord.w;
+  projCoords = projCoords * 0.5 + 0.5;
+
+  if (projCoords.z > 1.0 || projCoords.z < 0.0) {
+    return 1.0;
+  }
+
+  float edgeDist = max(abs(projCoords.x - 0.5), abs(projCoords.y - 0.5));
+  if (edgeDist >= 0.495) {
+    return 1.0;
+  }
+
+  float bias = mix(0.0022, 0.0006, sunDot);
+  float currentDepth = projCoords.z - bias;
+
+  // 4-tap rotated PCF for soft stylized shadows with minimal texture fetches
+  float spread = uShadowTexelSize * 1.15;
+  float shadow = 0.0;
+  shadow += currentDepth <= texture(uShadowMap, projCoords.xy + vec2(-spread, -spread * 0.5)).r ? 1.0 : 0.0;
+  shadow += currentDepth <= texture(uShadowMap, projCoords.xy + vec2(spread * 0.5, -spread)).r ? 1.0 : 0.0;
+  shadow += currentDepth <= texture(uShadowMap, projCoords.xy + vec2(-spread * 0.5, spread)).r ? 1.0 : 0.0;
+  shadow += currentDepth <= texture(uShadowMap, projCoords.xy + vec2(spread, spread * 0.5)).r ? 1.0 : 0.0;
+  shadow *= 0.25;
+
+  float edgeFade = smoothstep(0.41, 0.495, edgeDist);
+  return mix(shadow, 1.0, edgeFade);
+}
 
 void main() {
   vec4 texel = texture(uTextureArray, vec3(vUv, floor(vLayer + 0.5)));
 
   vec3 n = normalize(vNormal);
   float sunDot = max(dot(n, normalize(uSunDirection)), 0.0);
+  float shadowFactor = sampleShadowPCF(vShadowCoord, sunDot);
 
   // Hemispheric ambient light (sky vs ground bounce) + directional solar/lunar key light
   float hemiMix = n.y * 0.5 + 0.5;
   vec3 ambient = mix(uGroundAmbient, uSkyAmbient, hemiMix);
-  vec3 lighting = ambient + uSunColor * sunDot * uSunIntensity;
+  vec3 lighting = ambient + uSunColor * sunDot * uSunIntensity * shadowFactor;
 
   // Apply vertex Ambient Occlusion
   vec3 litColor = texel.rgb * lighting * vColor;
@@ -68,6 +116,8 @@ void main() {
 
 export interface ChunkMaterialOptions {
   readonly textureArray: THREE.DataArrayTexture;
+  readonly shadowMap: THREE.Texture | null;
+  readonly shadowTexelSize: number;
   readonly fogColor: THREE.Color;
   readonly fogNear: number;
   readonly fogFar: number;
@@ -79,6 +129,10 @@ export function createChunkMaterial(options: ChunkMaterialOptions): THREE.Shader
     vertexColors: true,
     uniforms: {
       uTextureArray: { value: options.textureArray },
+      uShadowMap: { value: options.shadowMap },
+      uShadowMatrix: { value: new THREE.Matrix4() },
+      uShadowTexelSize: { value: options.shadowTexelSize },
+      uShadowEnabled: { value: options.shadowMap ? 1.0 : 0.0 },
       uSunDirection: { value: new THREE.Vector3(0.55, 0.78, 0.32).normalize() },
       uSunColor: { value: new THREE.Color(0xfff4de) },
       uSunIntensity: { value: 0.95 },
@@ -124,4 +178,11 @@ export function updateChunkMaterialLighting(
     state.fogColor[1],
     state.fogColor[2]
   );
+}
+
+export function updateChunkMaterialShadowMatrix(
+  material: THREE.ShaderMaterial,
+  shadowMatrix: THREE.Matrix4
+): void {
+  (material.uniforms['uShadowMatrix']!.value as THREE.Matrix4).copy(shadowMatrix);
 }

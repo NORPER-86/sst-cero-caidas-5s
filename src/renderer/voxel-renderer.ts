@@ -1,8 +1,13 @@
 import * as THREE from 'three';
 import { CHUNK_SIZE_X } from '../core/coords';
 import type { DayNightState } from '../core/day-night';
-import { createChunkMaterial, updateChunkMaterialLighting } from './chunk-material';
+import {
+  createChunkMaterial,
+  updateChunkMaterialLighting,
+  updateChunkMaterialShadowMatrix
+} from './chunk-material';
 import { ChunkMeshManager } from './chunk-mesh-manager';
+import { ShadowPass } from './shadow-pass';
 import { SkyDome } from './sky-dome';
 import { createVoxelTextureArray } from './texture-array';
 
@@ -25,9 +30,11 @@ export class VoxelRenderer {
   readonly chunkMaterial: THREE.ShaderMaterial;
   readonly meshManager: ChunkMeshManager;
   readonly skyDome: SkyDome;
+  readonly shadowPass: ShadowPass;
   readonly webglVersion: 2 | 1 | 0;
   readonly rendererInfo: string;
 
+  private activeLightDirection: readonly [number, number, number] = [0.55, 0.78, 0.32];
   private readonly onResizeBound: () => void;
 
   constructor(canvas: HTMLCanvasElement, renderDistance = DEFAULT_RENDER_DISTANCE) {
@@ -72,8 +79,11 @@ export class VoxelRenderer {
     this.camera.rotation.order = 'YXZ';
 
     this.textureArray = createVoxelTextureArray();
+    this.shadowPass = new ShadowPass();
     this.chunkMaterial = createChunkMaterial({
       textureArray: this.textureArray,
+      shadowMap: this.shadowPass.depthTexture,
+      shadowTexelSize: this.shadowPass.texelSize,
       fogColor: skyColor,
       fogNear,
       fogFar
@@ -95,6 +105,7 @@ export class VoxelRenderer {
   }
 
   updateDayNight(state: DayNightState): void {
+    this.activeLightDirection = state.activeLightDirection;
     this.skyDome.update(this.camera.position, state);
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.setRGB(state.fogColor[0], state.fogColor[1], state.fogColor[2]);
@@ -106,6 +117,21 @@ export class VoxelRenderer {
   }
 
   render(): void {
+    this.shadowPass.render(
+      this.renderer,
+      this.scene,
+      this.camera.position,
+      this.activeLightDirection,
+      (cx, cz, radius) => {
+        this.skyDome.mesh.visible = false;
+        this.meshManager.setShadowCullBounds(cx, cz, radius);
+      },
+      () => {
+        this.meshManager.restoreAllVisibility();
+        this.skyDome.mesh.visible = true;
+      }
+    );
+    updateChunkMaterialShadowMatrix(this.chunkMaterial, this.shadowPass.shadowMatrix);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -123,6 +149,7 @@ export class VoxelRenderer {
     window.removeEventListener('resize', this.onResizeBound);
     this.meshManager.disposeAll();
     this.skyDome.dispose();
+    this.shadowPass.dispose();
     this.chunkMaterial.dispose();
     this.textureArray.dispose();
     this.renderer.dispose();

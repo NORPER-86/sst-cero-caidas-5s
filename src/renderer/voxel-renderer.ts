@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { CHUNK_SIZE_X } from '../core/coords';
-import { createChunkMaterial } from './chunk-material';
+import type { DayNightState } from '../core/day-night';
+import { createChunkMaterial, updateChunkMaterialLighting } from './chunk-material';
 import { ChunkMeshManager } from './chunk-mesh-manager';
+import { SkyDome } from './sky-dome';
 import { createVoxelTextureArray } from './texture-array';
 
 export const SKY_COLOR_HEX = 0x87ceeb;
@@ -22,6 +24,7 @@ export class VoxelRenderer {
   readonly textureArray: THREE.DataArrayTexture;
   readonly chunkMaterial: THREE.ShaderMaterial;
   readonly meshManager: ChunkMeshManager;
+  readonly skyDome: SkyDome;
   readonly webglVersion: 2 | 1 | 0;
   readonly rendererInfo: string;
 
@@ -77,6 +80,7 @@ export class VoxelRenderer {
     });
 
     this.meshManager = new ChunkMeshManager(this.scene, this.chunkMaterial);
+    this.skyDome = new SkyDome(this.scene, fogFar + 32);
 
     this.onResizeBound = () => this.resize(window.innerWidth, window.innerHeight);
     window.addEventListener('resize', this.onResizeBound);
@@ -88,6 +92,17 @@ export class VoxelRenderer {
     this.camera.aspect = safeW / safeH;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(safeW, safeH, false);
+  }
+
+  updateDayNight(state: DayNightState): void {
+    this.skyDome.update(this.camera.position, state);
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.setRGB(state.fogColor[0], state.fogColor[1], state.fogColor[2]);
+    }
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.setRGB(state.fogColor[0], state.fogColor[1], state.fogColor[2]);
+    }
+    updateChunkMaterialLighting(this.chunkMaterial, state);
   }
 
   render(): void {
@@ -107,6 +122,7 @@ export class VoxelRenderer {
   dispose(): void {
     window.removeEventListener('resize', this.onResizeBound);
     this.meshManager.disposeAll();
+    this.skyDome.dispose();
     this.chunkMaterial.dispose();
     this.textureArray.dispose();
     this.renderer.dispose();

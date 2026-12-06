@@ -159,3 +159,32 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
     3. Ejecutar `npm run verify`. Hacer merge final a `main` y crear tag anotado `git tag -a v0.1.0 -m "Solid Voxel Web Foundation"`.
   - **Verificación:** `npm run verify` 100% en verde, `git status` limpio y tag `v0.1.0` creado.
   - **Commit:** `test(release): add full persistence e2e suite and certify v0.1.0`
+
+---
+
+## ÉPICA 6: Modernización Visual AAA (Estilizado Vibrante + Sombras + Ciclo Día/Noche)
+*Rama de trabajo: `feat/epic-6-aaa-visual-modernization` -> Merge a `main` y Tag `v0.2.0` al cerrar T6.4*
+
+- [x] **T6.1 — Ciclo Dinámico Día/Noche (`src/core/day-night.ts`) y Cúpula Celeste (`src/renderer/sky-dome.ts`)**
+  - **Archivos:** `src/core/day-night.ts`, `src/renderer/sky-dome.ts`, `src/renderer/voxel-renderer.ts`, `src/renderer/chunk-material.ts`, `src/main.ts`, `tests/unit/day-night.test.ts`.
+  - **Acción:** Implementar cálculo determinista del ciclo solar/lunar en `src/core/` (amanecer, mediodía, tarde dorada, atardecer, noche), cúpula celeste GLSL3 con gradiente cenit/horizonte, disco solar/lunar y estrellas nocturnas, niebla atmosférica sincronizada al color del horizonte y avance continuo en el bucle principal (comenzando en tarde dorada/mediodía vibrante `0.42` + `setTimeOfDay` en `__VOXEL_API__`).
+  - **Verificación:** `npm run verify` en verde con tests unitarios de `day-night.ts`.
+  - **Commit:** `feat(visuals): add dynamic day-night cycle and procedural sky dome`
+
+- [ ] **T6.2 — Sombras Suaves en Tiempo Real (`ShadowPass` + PCF 4-tap)**
+  - **Archivos:** `src/renderer/shadow-pass.ts`, `src/renderer/chunk-material.ts`, `src/renderer/chunk-mesh-manager.ts`, `src/renderer/voxel-renderer.ts`, `tests/unit/shadow-pass.test.ts`.
+  - **Acción:** Implementar pase de sombra ortográfico con `DepthTexture` (`1536x1536`), *texel snapping* alrededor de la cámara para cero parpadeo, renderizado de profundidad acotado a chunks cercanos al jugador y muestreo PCF 4-tap suave en `chunk-material.ts` con desvanecimiento en bordes.
+  - **Verificación:** `npm run verify` en verde y tests unitarios de frustum/texel snapping.
+  - **Commit:** `feat(shadows): add texel-snapped orthographic shadow pass with pcf filtering`
+
+- [ ] **T6.3 — Iluminación Estilizada Vibrante, Micro-Variación de Terreno y Antialiasing**
+  - **Archivos:** `src/renderer/chunk-material.ts`, `src/renderer/voxel-renderer.ts`, `src/renderer/texture-array.ts`.
+  - **Acción:** Activar `antialias: true` en `WebGLRenderer`, ajustar `toneMappingExposure`, añadir luz de rebote estilizada, Rim/Fresnel sutil en siluetas, contraste de AO optimizado, niebla atmosférica por altura/distancia y micro-variación cromática por coordenada de mundo para romper repetición en terreno.
+  - **Verificación:** `npm run verify` en verde.
+  - **Commit:** `feat(lighting): upgrade stylized vibrant lighting, terrain variation and aa`
+
+- [ ] **T6.4 — Certificación Visual AAA (`/browser`), Suite E2E y Release `v0.2.0`**
+  - **Archivos:** `tests/e2e/visual-aaa.spec.ts`, `specs/02-TASKS.md`.
+  - **Acción:** Escribir prueba E2E que verifique sombras proyectadas reales (diferencia lumínica bajo árboles/bloques), transiciones de ciclo día/noche (`setTimeOfDay`), `drawCalls <= 180` en pase principal, `0` errores WebGL y captura en `artifacts/v0.2.0-verified.png`. Inspeccionar visualmente con `/browser`, hacer merge a `main` y crear tag `v0.2.0`.
+  - **Verificación:** `npm run verify` 100% en verde, `git status` limpio y tag `v0.2.0` creado.
+  - **Commit:** `test(release): certify epic 6 aaa visuals and release v0.2.0`

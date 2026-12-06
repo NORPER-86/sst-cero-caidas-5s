@@ -9,6 +9,12 @@ import {
 } from './core/aabb-physics';
 import { BlockId, isBlockDestructible } from './core/blocks';
 import { CHUNK_SIZE_Y, worldToChunkCoord } from './core/coords';
+import {
+  DEFAULT_DAY_DURATION_SECONDS,
+  DEFAULT_START_TIME_OF_DAY,
+  evaluateDayNightCycle,
+  normalizeTimeOfDay
+} from './core/day-night';
 import { getCameraForwardVector, raycastVoxelDDA, type VoxelRaycastHit } from './core/dda-raycast';
 import { DEFAULT_WORLD_SEED } from './core/terrain-generator';
 import { WorldStore } from './core/world-store';
@@ -42,6 +48,7 @@ export interface VoxelTestApi {
   placeBlockAt: (wx: number, wy: number, wz: number, id: BlockId) => Promise<boolean>;
   getBlockAt: (wx: number, wy: number, wz: number) => BlockId;
   flushStorage: () => Promise<void>;
+  setTimeOfDay: (t: number) => void;
 }
 
 declare global {
@@ -94,6 +101,7 @@ async function bootstrapEngine(): Promise<void> {
   let spawnedSafely = persisted !== null;
   let currentHit: VoxelRaycastHit | null = null;
   let lastSavedPos: [number, number, number] = [...startPos];
+  let timeOfDay = DEFAULT_START_TIME_OF_DAY;
 
   const remeshAffected = (affected: ReadonlyArray<{ cx: number; cz: number }>): void => {
     for (const { cx, cz } of affected) {
@@ -161,7 +169,10 @@ async function bootstrapEngine(): Promise<void> {
       return ok;
     },
     getBlockAt: (wx, wy, wz) => worldStore.getWorldBlock(wx, wy, wz),
-    flushStorage: () => storage.flush()
+    flushStorage: () => storage.flush(),
+    setTimeOfDay: (t: number) => {
+      timeOfDay = normalizeTimeOfDay(t);
+    }
   };
 
   canvas.addEventListener('click', () => {
@@ -295,6 +306,10 @@ async function bootstrapEngine(): Promise<void> {
 
     voxelRenderer.camera.position.set(eyeX, eyeY, eyeZ);
     voxelRenderer.camera.rotation.set(snap.pitch, snap.yaw, 0, 'YXZ');
+
+    timeOfDay = normalizeTimeOfDay(timeOfDay + rawDtSec / DEFAULT_DAY_DURATION_SECONDS);
+    const dayNightState = evaluateDayNightCycle(timeOfDay);
+    voxelRenderer.updateDayNight(dayNightState);
 
     const [dirX, dirY, dirZ] = getCameraForwardVector(snap.yaw, snap.pitch);
     currentHit = raycastVoxelDDA(worldStore, eyeX, eyeY, eyeZ, dirX, dirY, dirZ);

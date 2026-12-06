@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+artifacts/
+*.log
+Instrucciones juego 3D Norvin.pdf
+voxel-engine-web-sdd.zip

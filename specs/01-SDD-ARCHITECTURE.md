@@ -88,3 +88,19 @@ export interface VoxelTelemetry {
 - **FPS en RX 580 (`renderDistance = 6`, 169 chunks activos):** Mayor o igual a 60 FPS sostenidos (`frameTimeMs` menor que 16.6 ms).
 - **Draw Calls por fotograma:** Menor o igual a 180.
 - **Fugas de VRAM:** Tras moverse 200 bloques y descargar chunks antiguos, `gpuGeometries` debe mantenerse proporcional a `loadedChunks` (tolerancia máxima +2 por highlight/cielo).
+
+### 3.6 Modernización Visual AAA (Estilo Estilizado Vibrante + Sombras + Ciclo Día/Noche)
+- **Ciclo Día/Noche (`src/core/day-night.ts`, Zero-Three.js):**
+  - `evaluateDayNightCycle(timeOfDay: number): DayNightState` con `timeOfDay` normalizado `[0, 1)` (`0.25` amanecer, `0.5` mediodía, `0.75` atardecer, `0.0` medianoche) y `DEFAULT_DAY_DURATION_SECONDS = 240`.
+  - Calcula de forma pura dirección solar/lunar unitaria, intensidades y paletas estilizadas (`skyZenithColor`, `skyHorizonColor`, `sunColor`, `skyAmbientColor`, `groundAmbientColor`, `fogColor`, `starIntensity`).
+- **SkyDome Procedural (`src/renderer/sky-dome.ts`):**
+  - Esfera invertida (`BackSide`, `depthWrite: false`, `frustumCulled: false`) con shader GLSL3 que renderiza gradiente cenit-horizonte, disco solar con halo, disco lunar y estrellas nocturnas sin texturas externas.
+- **Sombras Suaves en Tiempo Real (`src/renderer/shadow-pass.ts`):**
+  - Pase de sombra ortográfico de cascada única (`WebGLRenderTarget` con `THREE.DepthTexture` `1536x1536`, radio `48` bloques alrededor de la cámara).
+  - *Texel Snapping* en espacio de luz para evitar *shadow shimmering* al caminar.
+  - Muestreo PCF 4-tap en `chunk-material.ts` con desvanecimiento radial suave al borde del frustum de sombra y sesgo dependiente de la normal (`normalBias`).
+  - Solo los chunks dentro del radio de sombra se renderizan en el pase de profundidad, manteniendo el presupuesto de `<= 180` draw calls en el pase principal y `>= 60 FPS` en RX 580 / gama media.
+- **Iluminación Estilizada Vibrante y Antialiasing (`src/renderer/chunk-material.ts`, `src/renderer/voxel-renderer.ts`):**
+  - `WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })` para bordes limpios sin pases pesados de post-procesado.
+  - Shader GLSL3 con luz direccional + hemisférica dinámica, rebote cálido/frío, Rim/Fresnel sutil en siluetas, contraste AO mejorado y micro-variación cromática por coordenada de mundo (`vWorldPos`).
+  - `window.__VOXEL_API__` expone `setTimeOfDay(t: number)` para verificación determinista de fases día/noche en E2E.

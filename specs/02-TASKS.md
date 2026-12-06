@@ -102,7 +102,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** Prueba de estrés unitaria/integración que actualiza y elimina 100 chunks verificando que el contador de geometrías no crece indefinidamente.
   - **Commit:** `feat(renderer): implement chunk mesh lifecycle with strict vram disposal`
 
-- [ ] **T3.3 — Streaming Dinámico de Chunks por Prioridad Radial y Telemetría**
+- [x] **T3.3 — Streaming Dinámico de Chunks por Prioridad Radial y Telemetría**
   - **Archivos:** `src/game/chunk-streamer.ts`, `src/main.ts`, `tests/e2e/world-render.spec.ts`.
   - **Acción:** Cargar chunks en espiral desde la posición del jugador hasta `renderDistance = 6`, descargando los que superen `renderDistance + 2`. Conectar `window.__VOXEL_TELEMETRY__` con métricas reales (`renderer.info.render.calls`, `renderer.info.memory.geometries`, FPS suavizado).
   - **Verificación:** Prueba Playwright abre `localhost:5173`, espera a que `loadedChunks >= 49`, comprueba que el canvas central no es de un solo color uniforme, `drawCalls <= 180` y `0` errores WebGL. Merge a `main`.

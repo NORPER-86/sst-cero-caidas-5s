@@ -60,6 +60,7 @@
   flex-direction: column;
   align-items: center;
   gap: 6px;
+  z-index: 3;
 }
 
 .hud-selected-label {
@@ -131,6 +132,7 @@
   font-size: 12px;
   line-height: 1.5;
   display: none;
+  z-index: 3;
 }
 
 .hud-debug.visible {
@@ -140,12 +142,13 @@
 .hud-pause-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(8, 12, 18, 0.56);
-  backdrop-filter: blur(4px);
+  background: rgba(8, 12, 18, 0.42);
+  backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: auto;
+  z-index: 1;
 }
 
 .hud-pause-overlay.hidden {

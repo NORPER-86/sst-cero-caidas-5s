@@ -151,7 +151,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** Tests unitarios de fusión `terreno procedural + mapa de deltas` y serialización.
   - **Commit:** `feat(storage): persist player edits via compact indexeddb chunk deltas`
 
-- [ ] **T5.3 — Suite E2E Completa, Auditoría Visual (`/browser`) y Release `v0.1.0`**
+- [x] **T5.3 — Suite E2E Completa, Auditoría Visual (`/browser`) y Release `v0.1.0`**
   - **Archivos:** `tests/e2e/gameplay-persistence.spec.ts`.
   - **Acción:**
     1. Escribir prueba E2E que inicie el juego, verifique `fps >= 50` en entorno automatizado, rompa un bloque mediante API/clic simulado, recargue la página (`page.reload()`) y confirme que el bloque sigue roto gracias a `IndexedDB`, guardando captura en `artifacts/v0.1.0-verified.png`.

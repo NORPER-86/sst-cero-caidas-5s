@@ -22,7 +22,7 @@ Estado: `[ ]` Pendiente | `[x]` Completada y verificada en Git
   - **Verificación:** `npm run test:unit` pasa en menos de 2 segundos.
   - **Commit:** `test(unit): setup vitest runner for core logic`
 
-- [ ] **T0.4 — Arnés E2E Playwright Optimizado para 16 GB RAM y RX 580**
+- [x] **T0.4 — Arnés E2E Playwright Optimizado para 16 GB RAM y RX 580**
   - **Acción:** Instalar `@playwright/test` e instalar únicamente el binario `chromium` (`npx playwright install chromium`). Configurar `playwright.config.ts`:
     - `testDir: './tests/e2e'`, `workers: 1`, `fullyParallel: false`, `retries: 0`.
     - `webServer`: levanta `npm run dev` en `http://localhost:5173` (`reuseExistingServer: true`).

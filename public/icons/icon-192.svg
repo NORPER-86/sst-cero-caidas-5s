@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <rect width="192" height="192" rx="40" fill="#0033a0"/>
+  <path d="M96 24 L156 48 V98 C156 134 128 160 96 172 C64 160 36 134 36 98 V48 Z" fill="#0d9488" stroke="#5be49b" stroke-width="6"/>
+  <path d="M62 104 C62 82 78 68 96 68 C114 68 130 82 130 104 Z" fill="#facc15"/>
+  <rect x="52" y="102" width="88" height="14" rx="7" fill="#eab308"/>
+  <rect x="90" y="60" width="12" height="26" rx="4" fill="#fef08a"/>
+  <text x="96" y="146" font-family="Segoe UI, Arial, sans-serif" font-weight="900" font-size="26" fill="#ffffff" text-anchor="middle">5S</text>
+</svg>

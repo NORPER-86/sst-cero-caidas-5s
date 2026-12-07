@@ -732,3 +732,208 @@
     max-width: calc(100vw - 20px);
   }
 }
+
+.sst-tablet-viewfinder {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 22;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sst-tablet-viewfinder.hidden,
+.sst-vf-flash.hidden,
+.sst-vf-thumb.hidden {
+  display: none;
+}
+
+.sst-vf-reticle {
+  width: 160px;
+  height: 110px;
+  border: 2px dashed rgba(52, 211, 153, 0.78);
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.4);
+}
+
+.sst-vf-badge {
+  position: fixed;
+  top: 66px;
+  right: 16px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.6);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sst-vf-thumb {
+  position: fixed;
+  right: 16px;
+  bottom: 112px;
+  width: 112px;
+  height: 63px;
+  border-radius: 8px;
+  border: 2px solid #34d399;
+  object-fit: cover;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+.sst-vf-flash {
+  position: fixed;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.45);
+  pointer-events: none;
+  z-index: 60;
+}
+
+/* Phase 4: Illustrated Situation Cards & NPC Speech Bubbles */
+.sst-situation-card {
+  border: 2px solid #0ea5e9;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55);
+}
+
+.sst-situation-header {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.sst-avatar-badge {
+  flex: 0 0 auto;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: 2px solid #facc15;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sst-speaker-line {
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-bottom: 2px;
+}
+
+.sst-clues-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.sst-clue-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.sst-clue-chip.found {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.5);
+}
+
+.sst-clue-chip.bonus {
+  background: rgba(250, 204, 21, 0.18);
+  color: #fde047;
+  border-color: rgba(250, 204, 21, 0.55);
+}
+
+.sst-feedback-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.sst-feedback-box.ok {
+  background: rgba(34, 197, 94, 0.16);
+  border: 1px solid rgba(34, 197, 94, 0.55);
+}
+
+.sst-feedback-box.bad {
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.55);
+}
+
+.sst-gtc-compare {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.sst-gtc-compare span {
+  display: block;
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.sst-gtc-arrow {
+  font-size: 18px;
+  color: #38bdf8;
+}
+
+.sst-pyramid-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.sst-pyr-tier {
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+}
+
+.sst-pyr-tier.active {
+  background: rgba(56, 189, 248, 0.22);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.sst-npc-bubble-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
+}
+
+.sst-npc-bubble {
+  position: fixed;
+  left: 0;
+  top: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.sst-npc-bubble.hidden {
+  display: none;
+}
+
+.sst-npc-bubble-success { border-color: #22c55e; color: #bbf7d0; }
+.sst-npc-bubble-warning { border-color: #f59e0b; color: #fde68a; }
+.sst-npc-bubble-danger { border-color: #ef4444; color: #fecaca; }

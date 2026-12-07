@@ -22,6 +22,7 @@ export class DioramaCameraController {
   private targetDistance = DIORAMA_DEFAULT_DISTANCE;
   private shakeTimer = 0;
   private shakeMagnitude = 0;
+  private inspectPulseTimer = 0;
   private initialized = false;
 
   constructor(private readonly camera: THREE.PerspectiveCamera, floorSurfaceY = 11) {
@@ -46,6 +47,10 @@ export class DioramaCameraController {
   triggerImpact(magnitude = 0.35, durationSec = 0.45): void {
     this.shakeMagnitude = magnitude;
     this.shakeTimer = durationSec;
+  }
+
+  pulseInspect(durationSec = 0.55): void {
+    this.inspectPulseTimer = durationSec;
   }
 
   getMovementYaw(): number {
@@ -80,13 +85,18 @@ export class DioramaCameraController {
     if (this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
     }
+    if (this.inspectPulseTimer > 0) {
+      this.inspectPulseTimer = Math.max(0, this.inspectPulseTimer - dt);
+    }
 
     this.applyCameraTransform(dt);
   }
 
   private applyCameraTransform(_dt: number): void {
-    const horizDist = Math.cos(DIORAMA_PITCH_RAD) * this.distance;
-    const vertDist = Math.sin(DIORAMA_PITCH_RAD) * this.distance;
+    const inspectZoom = this.inspectPulseTimer > 0 ? Math.sin((this.inspectPulseTimer / 0.55) * Math.PI) * 1.15 : 0;
+    const effectiveDist = Math.max(DIORAMA_MIN_DISTANCE - 0.5, this.distance - inspectZoom);
+    const horizDist = Math.cos(DIORAMA_PITCH_RAD) * effectiveDist;
+    const vertDist = Math.sin(DIORAMA_PITCH_RAD) * effectiveDist;
 
     // Camera sits behind currentYaw direction looking toward currentLookAt
     const offsetX = Math.sin(this.currentYaw) * horizDist;

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { FloorLayerEntry, FloorLayerStore } from '../core/floor-layers';
+import { MOP_WASH_STATION_POS } from '../core/tools/tool-belt';
+import type { SstToolId } from '../core/tools/tool-belt';
 import type { ModelCache } from './model-cache';
 
 function buildOrganicPuddleGeometry(seed: number, radius = 0.44): THREE.ExtrudeGeometry {
@@ -41,6 +43,7 @@ export class FloorLayerRenderer {
   readonly group = new THREE.Group();
   private readonly cellMeshes = new Map<string, THREE.Object3D>();
   private readonly animatedRipples: THREE.Mesh[] = [];
+  private readonly ghostPreview: THREE.Mesh;
 
   constructor(
     scene: THREE.Scene,
@@ -48,13 +51,54 @@ export class FloorLayerRenderer {
   ) {
     this.group.name = 'sst-floor-layers';
     scene.add(this.group);
+
+    // Estación de Aseo (Mop Wash Bucket in Inducción corner)
+    const station = new THREE.Group();
+    station.position.set(MOP_WASH_STATION_POS[0] + 0.5, 11.01, MOP_WASH_STATION_POS[1] + 0.5);
+    const bucket = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.2, 0.38, 12),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35 })
+    );
+    bucket.position.y = 0.19;
+    bucket.castShadow = true;
+    const waterTop = new THREE.Mesh(
+      new THREE.CircleGeometry(0.21, 12),
+      new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, roughness: 0.08, clearcoat: 1 })
+    );
+    waterTop.rotation.x = -Math.PI / 2;
+    waterTop.position.y = 0.36;
+    station.add(bucket, waterTop);
+    this.group.add(station);
+
+    // Ghost preview for wet sign placement
+    const ghostGeo = new THREE.ConeGeometry(0.18, 0.56, 4);
+    const ghostMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false
+    });
+    this.ghostPreview = new THREE.Mesh(ghostGeo, ghostMat);
+    this.ghostPreview.visible = false;
+    this.group.add(this.ghostPreview);
+  }
+
+  setHoverPreview(wx: number, wy: number, wz: number, activeTool: SstToolId): void {
+    if (activeTool === 'wet_sign') {
+      this.ghostPreview.visible = true;
+      this.ghostPreview.position.set(wx + 0.5, wy + 1.29, wz + 0.5);
+    } else {
+      this.ghostPreview.visible = false;
+    }
   }
 
   sync(store: FloorLayerStore): void {
     const activeKeys = new Set<string>();
 
     for (const entry of store.values()) {
-      const key = `${entry.wx},${entry.wy},${entry.wz}:${entry.kind}:${entry.hasWetSign ? 1 : 0}`;
+      const vol = Number((entry.remainingVolume ?? 1).toFixed(2));
+      const abs = Number((entry.absorbentApplied ?? 0).toFixed(2));
+      const key = `${entry.wx},${entry.wy},${entry.wz}:${entry.kind}:${entry.hasWetSign ? 1 : 0}:${vol}:${entry.smearedByMop ? 1 : 0}:${abs}`;
       activeKeys.add(key);
 
       if (this.cellMeshes.has(key)) {
@@ -98,7 +142,8 @@ export class FloorLayerRenderer {
 
     switch (entry.kind) {
       case 'water_puddle': {
-        const geo = buildOrganicPuddleGeometry(seed, 0.44);
+        const volScale = Math.max(0.35, Math.sqrt(entry.remainingVolume ?? 1));
+        const geo = buildOrganicPuddleGeometry(seed, 0.44 * volScale);
         const mat = new THREE.MeshPhysicalMaterial({
           color: 0x38bdf8,
           roughness: 0.06,
@@ -128,9 +173,10 @@ export class FloorLayerRenderer {
       }
 
       case 'oil_spill': {
-        const geo = buildOrganicPuddleGeometry(seed + 3, 0.45);
+        const radius = entry.smearedByMop ? 0.56 : 0.45;
+        const geo = buildOrganicPuddleGeometry(seed + 3, radius);
         const mat = new THREE.MeshPhysicalMaterial({
-          color: 0x2a1b0e,
+          color: entry.smearedByMop ? 0x1c1208 : 0x2a1b0e,
           roughness: 0.04,
           metalness: 0.25,
           clearcoat: 1.0,
@@ -141,6 +187,14 @@ export class FloorLayerRenderer {
         const spill = new THREE.Mesh(geo, mat);
         spill.receiveShadow = true;
         g.add(spill);
+
+        if ((entry.absorbentApplied ?? 0) > 0) {
+          const granGeo = new THREE.CylinderGeometry(0.24, 0.34, 0.045, 10);
+          const granMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.92 });
+          const gran = new THREE.Mesh(granGeo, granMat);
+          gran.position.y = 0.025;
+          g.add(gran);
+        }
 
         const rimGeo = new THREE.RingGeometry(0.32, 0.37, 20);
         rimGeo.rotateX(-Math.PI / 2);
@@ -157,7 +211,8 @@ export class FloorLayerRenderer {
       }
 
       case 'coffee_spill': {
-        const geo = buildOrganicPuddleGeometry(seed + 7, 0.36);
+        const volScale = Math.max(0.35, Math.sqrt(entry.remainingVolume ?? 1));
+        const geo = buildOrganicPuddleGeometry(seed + 7, 0.36 * volScale);
         const mat = new THREE.MeshPhysicalMaterial({
           color: 0x6b3e26,
           roughness: 0.08,

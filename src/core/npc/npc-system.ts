@@ -187,6 +187,11 @@ export function stepNpcs(
       const goalCellX = Math.floor(goal[0]);
       const goalCellZ = Math.floor(goal[1]);
 
+      const isAvoidedBySign = (x: number, z: number): boolean => {
+        const e = floors.getAt(x, NPC_FLOOR_Y, z);
+        return Boolean(e && (e.hasWetSign || e.kind === 'wet_floor_sign') && !(x === goalCellX && z === goalCellZ));
+      };
+
       const pathMatchesGoal =
         npc.path &&
         npc.path.length > 0 &&
@@ -196,7 +201,7 @@ export function stepNpcs(
       let pathValid = Boolean(pathMatchesGoal);
       if (pathValid && npc.path) {
         for (const step of npc.path) {
-          if (!isWalkableCell(world, step.x, step.z, NPC_FLOOR_Y)) {
+          if (!isWalkableCell(world, step.x, step.z, NPC_FLOOR_Y, isAvoidedBySign)) {
             pathValid = false;
             break;
           }
@@ -204,7 +209,19 @@ export function stepNpcs(
       }
 
       if (!pathValid) {
-        npc.path = findGridPath(world, currentCellX, currentCellZ, goalCellX, goalCellZ, NPC_FLOOR_Y);
+        npc.path = findGridPath(
+          world,
+          currentCellX,
+          currentCellZ,
+          goalCellX,
+          goalCellZ,
+          NPC_FLOOR_Y,
+          undefined,
+          isAvoidedBySign
+        );
+        if (npc.path.length === 0) {
+          npc.path = findGridPath(world, currentCellX, currentCellZ, goalCellX, goalCellZ, NPC_FLOOR_Y);
+        }
         npc.pathStep = 0;
       }
 

@@ -27,8 +27,12 @@ export function isWalkableCell(
   world: WalkabilityView,
   wx: number,
   wz: number,
-  floorY: number
+  floorY: number,
+  isBlockedExtra?: (x: number, z: number) => boolean
 ): boolean {
+  if (isBlockedExtra && isBlockedExtra(wx, wz)) {
+    return false;
+  }
   const floor = world.getWorldBlock(wx, floorY, wz);
   const feet = world.getWorldBlock(wx, floorY + 1, wz);
   const head = world.getWorldBlock(wx, floorY + 2, wz);
@@ -69,7 +73,8 @@ export function findGridPath(
   goalX: number,
   goalZ: number,
   floorY: number,
-  bounds: GridBounds = DEFAULT_FACILITY_BOUNDS
+  bounds: GridBounds = DEFAULT_FACILITY_BOUNDS,
+  isBlockedExtra?: (x: number, z: number) => boolean
 ): GridCell[] {
   const sx = Math.floor(startX);
   const sz = Math.floor(startZ);
@@ -80,7 +85,7 @@ export function findGridPath(
     return [{ x: gx, z: gz }];
   }
 
-  if (!isWalkableCell(world, gx, gz, floorY)) {
+  if (!isWalkableCell(world, gx, gz, floorY, isBlockedExtra)) {
     return [];
   }
 
@@ -154,15 +159,14 @@ export function findGridPath(
         continue;
       }
 
-      if (!isWalkableCell(world, nx, nz, floorY)) {
+      if (!isWalkableCell(world, nx, nz, floorY, isBlockedExtra)) {
         continue;
       }
 
-      // Prevent diagonal corner cutting across walls/shelves
       if (dx !== 0 && dz !== 0) {
         if (
-          !isWalkableCell(world, bestNode.x + dx, bestNode.z, floorY) ||
-          !isWalkableCell(world, bestNode.x, bestNode.z + dz, floorY)
+          !isWalkableCell(world, bestNode.x + dx, bestNode.z, floorY, isBlockedExtra) ||
+          !isWalkableCell(world, bestNode.x, bestNode.z + dz, floorY, isBlockedExtra)
         ) {
           continue;
         }

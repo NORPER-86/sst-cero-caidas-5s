@@ -252,6 +252,9 @@ export interface FloorLayerEntry {
   controlled: boolean;
   sourceControlled: boolean;
   hasWetSign: boolean;
+  remainingVolume?: number;
+  smearedByMop?: boolean;
+  absorbentApplied?: number;
   dryAtSec?: number;
   zone: 'patio' | 'induccion' | 'bodega' | 'oficina' | 'taller';
 }

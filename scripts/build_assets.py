@@ -609,10 +609,63 @@ def normalize_kenney_prop(src_rel: str, out_name: str, scale_factor: float, rot_
     join_and_export(out_name, bake_vcols=True)
 
 
+def build_held_tools() -> None:
+    """Builds 6 lightweight 1-draw-call held tool GLBs sized for Kenney character arms."""
+    # 1. Mop (Trapeador)
+    reset_scene()
+    m_stick = make_pbr_mat("MopStick", 0xE2E8F0, roughness=0.45, metallic=0.25)
+    m_head = make_pbr_mat("MopHead", 0x38BDF8, roughness=0.75)
+    add_cyl("Handle", 0.016, 0.56, (0, 0, 0.24), m_stick, vertices=10)
+    add_box("Clamp", (0.14, 0.04, 0.03), (0, 0, -0.04), m_head)
+    add_box("Strings", (0.16, 0.07, 0.07), (0, 0, -0.08), m_stick)
+    join_and_export("tool_mop.glb")
+
+    # 2. Spill Kit (Kit Antiderrames)
+    reset_scene()
+    m_bag = make_pbr_mat("SpillBag", 0xF59E0B, roughness=0.52)
+    m_stripe = make_pbr_mat("SpillStripe", 0x1E293B, roughness=0.6)
+    add_box("Pouch", (0.14, 0.09, 0.16), (0, 0, 0.06), m_bag, bevel_width=0.012)
+    add_box("Band", (0.145, 0.095, 0.035), (0, 0, 0.08), m_stripe)
+    join_and_export("tool_spill_kit.glb")
+
+    # 3. Handheld Wet Floor Sign (Señal Piso Mojado)
+    reset_scene()
+    m_yel = make_pbr_mat("HandSignYel", 0xFACC15, roughness=0.40)
+    m_blk = make_pbr_mat("HandSignBlk", 0x1E293B, roughness=0.60)
+    add_box("Board", (0.16, 0.03, 0.24), (0, 0, 0.08), m_yel, bevel_width=0.005)
+    add_box("Warn", (0.08, 0.036, 0.08), (0, 0, 0.10), m_blk)
+    join_and_export("tool_wet_sign.glb")
+
+    # 4. Yellow 5S Tape Roll (Cinta 5S)
+    reset_scene()
+    m_tape = make_pbr_mat("TapeYel", 0xEAB308, roughness=0.38)
+    m_core = make_pbr_mat("TapeCore", 0x1E293B, roughness=0.55)
+    add_cyl("Roll", 0.075, 0.055, (0, 0, 0.03), m_tape, vertices=18, rot_xyz=(math.pi / 2, 0, 0))
+    add_cyl("Core", 0.042, 0.06, (0, 0, 0.03), m_core, vertices=14, rot_xyz=(math.pi / 2, 0, 0))
+    join_and_export("tool_yellow_tape.glb")
+
+    # 5. Cable Cover Segment (Canaleta)
+    reset_scene()
+    m_cov = make_pbr_mat("CovOrange", 0xFB923C, roughness=0.45)
+    m_base = make_pbr_mat("CovDark", 0x1E293B, roughness=0.6)
+    add_box("Body", (0.16, 0.20, 0.04), (0, 0, 0.02), m_cov, bevel_width=0.006)
+    add_box("Rib", (0.06, 0.205, 0.046), (0, 0, 0.022), m_base)
+    join_and_export("tool_cable_cover.glb")
+
+    # 6. Report Tablet (Tableta de Reporte)
+    reset_scene()
+    m_frame = make_pbr_mat("TabFrame", 0x1E293B, roughness=0.35, metallic=0.3)
+    m_scr = make_pbr_mat("TabScreen", 0x34D399, roughness=0.25, emission_hex=0x10B981, emission_strength=0.6)
+    add_box("Case", (0.16, 0.02, 0.22), (0, 0, 0.08), m_frame, bevel_width=0.005)
+    add_box("Screen", (0.13, 0.024, 0.18), (0, 0, 0.08), m_scr)
+    join_and_export("tool_report_tablet.glb")
+
+
 def main() -> None:
     build_walls()
     build_floors()
     build_sst_props()
+    build_held_tools()
     for src_rel, out_name, scale_f, rot_z in KENNEY_PROPS:
         normalize_kenney_prop(src_rel, out_name, scale_f, rot_z)
     print("ALL_BLENDER_BUILDS_OK")

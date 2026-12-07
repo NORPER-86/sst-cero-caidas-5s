@@ -14,6 +14,13 @@ import {
 } from './core/day-night';
 import { FLOOR_LAYER_META, FloorLayerStore, type FloorLayerEntry } from './core/floor-layers';
 import { mergeInputIntents } from './core/input/intent';
+import {
+  buildCueForAction,
+  createInitialInteractionState,
+  getCarryMovementModifiers,
+  type FeedbackCue,
+  type InteractionActionId
+} from './core/interaction/interaction-engine';
 import { evaluateUnlockedMedals } from './core/medals/medals';
 import { SST_MISSIONS, getShuffledChallenge } from './core/missions/mission-engine';
 import { createDefaultNpcs, stepNpcs, validateNpcWaypoints } from './core/npc/npc-system';
@@ -36,7 +43,9 @@ import {
   type FacilityZone
 } from './core/scene-loader';
 import { DEFAULT_WORLD_SEED } from './core/terrain-generator';
-import { SST_TOOLS, applySstToolOnFloor } from './core/tools/tool-belt';
+import { SST_TOOLS, applySstToolInteractive } from './core/tools/tool-belt';
+import { validateTapePerimeter } from './core/tools/tape-validator';
+import type { GridCell } from './core/npc/pathfinding';
 import { WorldStore } from './core/world-store';
 import { AdminPanelModal } from './admin/admin-panel';
 import { ChunkStreamer } from './game/chunk-streamer';
@@ -45,17 +54,23 @@ import { TournamentClient } from './game/net/tournament-client';
 import { SoundEngine } from './game/sound-engine';
 import { WorldDeltaStore, WorldStorage } from './game/world-storage';
 import { detectDeviceProfile } from './input/device-profile';
+import { HapticsController } from './input/haptics';
 import { TouchControls } from './input/touch-controls';
+import { SpatialAudioController } from './audio/spatial-audio';
 import { BlockHighlight } from './renderer/block-highlight';
 import { DioramaCameraController } from './renderer/diorama-camera';
 import { FacilityRenderer } from './renderer/facility-renderer';
 import { FloorLayerRenderer } from './renderer/floor-layer-mesh';
 import { ModelCache } from './renderer/model-cache';
 import { NpcRenderer } from './renderer/npc-renderer';
+import { ParticlePool } from './renderer/particle-pool';
 import { PlayerRenderer } from './renderer/player-renderer';
+import { TapePerimeterRenderer } from './renderer/tape-perimeter-mesh';
 import { VoxelRenderer } from './renderer/voxel-renderer';
 import { HudOverlay, type JoinFormValues } from './ui/hud';
+import { NpcSpeechBubbles } from './ui/npc-bubbles';
 import { SstOverlays } from './ui/sst-overlays';
+import { TabletViewfinder } from './ui/tablet-viewfinder';
 import { WorkerPool } from './workers/worker-pool';
 
 export const ENGINE_VERSION = '0.1.0';
@@ -170,20 +185,29 @@ async function bootstrapEngine(): Promise<void> {
   const floorRenderer = new FloorLayerRenderer(voxelRenderer.scene, modelCache);
   const npcRenderer = new NpcRenderer(voxelRenderer.scene, modelCache);
   const playerRenderer = new PlayerRenderer(voxelRenderer.scene, modelCache);
+  const particlePool = new ParticlePool(voxelRenderer.scene);
+  const tapeRenderer = new TapePerimeterRenderer(voxelRenderer.scene);
   const dioramaCam = new DioramaCameraController(voxelRenderer.camera, FACILITY_FLOOR_Y + 1);
 
   voxelRenderer.registerShadowPassExclude(facilityRenderer.group);
   voxelRenderer.registerShadowPassExclude(npcRenderer.group);
   voxelRenderer.registerShadowPassExclude(playerRenderer.group);
   voxelRenderer.registerShadowPassExclude(floorRenderer.group);
+  voxelRenderer.registerShadowPassExclude(particlePool.points);
+  voxelRenderer.registerShadowPassExclude(tapeRenderer.group);
 
   const worldStore = new WorldStore();
   const floorStore = new FloorLayerStore();
   const workerPool = new WorkerPool();
   const soundEngine = new SoundEngine();
+  const spatialAudio = new SpatialAudioController(soundEngine);
+  const haptics = new HapticsController();
+  const interactionState = createInitialInteractionState();
   const inputManager = new InputManager();
   const tournamentClient = new TournamentClient();
   const overlays = new SstOverlays();
+  const tabletViewfinder = new TabletViewfinder();
+  const npcBubbles = new NpcSpeechBubbles();
 
   const chunkStreamer = new ChunkStreamer({
     worldStore,
@@ -229,6 +253,48 @@ async function bootstrapEngine(): Promise<void> {
   let fallStunSec = 0;
   let currentMissionIdx = 0;
   let slipCooldownSec = 0;
+  let sprintDustTimer = 0;
+  let activeTapePosts: GridCell[] = [];
+  const reportedTargetKeys = new Set<string>();
+
+  const emitFeedback = (
+    actionId: InteractionActionId,
+    wx: number,
+    wz: number,
+    overrides: Partial<Omit<FeedbackCue, 'actionId'>> = {}
+  ): void => {
+    const cue = buildCueForAction(actionId, overrides);
+    if (cue.pose !== 'none') {
+      playerRenderer.triggerToolUse(cue.pose);
+    }
+    if (cue.particle !== 'none') {
+      particlePool.emit(cue.particle, wx + 0.5, FACILITY_FLOOR_Y + 1, wz + 0.5);
+    }
+    if (cue.sound !== 'none') {
+      spatialAudio.playAt(cue.sound, wx + 0.5, wz + 0.5);
+    }
+    if (cue.haptic !== 'none') {
+      haptics.trigger(cue.haptic);
+    }
+  };
+
+  const hasAdjacentDepositSpot = (tx: number, tz: number): boolean => {
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const id = worldStore.getWorldBlock(tx + dx, FACILITY_FLOOR_Y + 1, tz + dz);
+        if (
+          id === BlockId.Shelf ||
+          id === BlockId.BinWhite ||
+          id === BlockId.BinBlack ||
+          id === BlockId.BinGreen ||
+          id === BlockId.BinRed
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
 
   const remeshAffected = (affected: ReadonlyArray<{ cx: number; cz: number }>): void => {
     for (const { cx, cz } of affected) {
@@ -326,13 +392,17 @@ async function bootstrapEngine(): Promise<void> {
           isError: false
         });
       }
-      soundEngine.playPlace();
+      interactionState.discoveredClues.add(`${entry.zone}:${entry.kind}`);
+      dioramaCam.pulseInspect();
+      emitFeedback('inspect', entry.wx, entry.wz);
       overlays.showInspectionCard(meta.label, meta.gtc45Level, meta.description, meta.controlHint);
       return;
     }
 
     const blockId = worldStore.getWorldBlock(cell.wx, FACILITY_FLOOR_Y + 1, cell.wz);
     const meta = getBlockMeta(blockId !== BlockId.Air ? blockId : worldStore.getWorldBlock(cell.wx, FACILITY_FLOOR_Y, cell.wz));
+    dioramaCam.pulseInspect();
+    emitFeedback('inspect', cell.wx, cell.wz, { particle: 'none' });
     overlays.showInspectionCard(
       meta.name,
       'IV',
@@ -347,57 +417,189 @@ async function bootstrapEngine(): Promise<void> {
     const zone = getZoneAtPosition(tx, tz);
     const frontBlockId = worldStore.getWorldBlock(tx, FACILITY_FLOOR_Y + 1, tz);
 
-    if (
-      tool.id === 'hand' &&
-      (frontBlockId === BlockId.CardboardBox || frontBlockId === BlockId.HazardCrate)
-    ) {
-      if (applyWorldEdit(tx, FACILITY_FLOOR_Y + 1, tz, BlockId.Air)) {
-        playerRenderer.triggerToolUse();
-        const gained = applyScoreDelta(vitals, 100);
+    if (tool.id === 'hand' && interactionState.carrying !== 'none') {
+      if (hasAdjacentDepositSpot(tx, tz)) {
+        interactionState.carrying = 'none';
+        interactionState.carryingLabel = null;
+        const gained = applyScoreDelta(vitals, 60);
         controlsApplied += 1;
-        soundEngine.playSuccess();
-        overlays.showToast(`Obstáculo retirado del pasillo (+${gained} pts).`, 'success');
+        emitFeedback('hand', tx, tz, { sound: 'success', haptic: 'confirm', particle: 'success_sparkle' });
+        overlays.showToast(`Carga almacenada de forma segura en estantería (+${gained} pts).`, 'success');
         tournamentClient.emitEvent({
           type: 'hazard_controlled',
           zone,
           pointsDelta: gained,
           healthAfter: vitals.health,
-          detail: 'Obstáculo retirado',
+          detail: 'Carga ubicada en estantería',
           isError: false
         });
+      } else {
+        emitFeedback('hand', tx, tz, { sound: 'warning', haptic: 'warning', particle: 'none' });
+        overlays.showToast('Lleva la caja junto a una estantería (Bodega u Oficina) para guardarla segura.', 'info');
+      }
+      return;
+    }
+
+    if (
+      tool.id === 'hand' &&
+      (frontBlockId === BlockId.CardboardBox || frontBlockId === BlockId.HazardCrate)
+    ) {
+      if (applyWorldEdit(tx, FACILITY_FLOOR_Y + 1, tz, BlockId.Air)) {
+        interactionState.carrying = frontBlockId === BlockId.HazardCrate ? 'hazard_crate' : 'box';
+        interactionState.carryingLabel = frontBlockId === BlockId.HazardCrate ? 'Estiba peligrosa' : 'Caja de pasillo';
+        const gained = applyScoreDelta(vitals, 40);
+        emitFeedback('hand', tx, tz, { sound: 'break', haptic: 'confirm', particle: 'success_sparkle' });
+        overlays.showToast(`Obstáculo levantado (+${gained} pts). Llévalo a una estantería.`, 'success');
+      }
+      return;
+    }
+
+    if (tool.id === 'yellow_tape') {
+      const first = activeTapePosts[0];
+      if (
+        first &&
+        activeTapePosts.length >= 3 &&
+        Math.hypot(tx - first.x, tz - first.z) <= 1.2
+      ) {
+        const validation = validateTapePerimeter(
+          activeTapePosts,
+          worldStore,
+          floorStore,
+          FACILITY_FLOOR_Y,
+          true
+        );
+        tapeRenderer.addCompletedLoop({ posts: [...activeTapePosts], valid: validation.valid }, FACILITY_FLOOR_Y);
+        activeTapePosts = [];
+        if (validation.valid) {
+          for (const pc of validation.perimeterCells) {
+            if (!floorStore.getAt(pc.x, FACILITY_FLOOR_Y, pc.z)) {
+              floorStore.set({
+                id: `tape-${pc.x}-${FACILITY_FLOOR_Y}-${pc.z}`,
+                wx: pc.x,
+                wy: FACILITY_FLOOR_Y,
+                wz: pc.z,
+                kind: 'yellow_tape',
+                inspected: true,
+                controlled: true,
+                sourceControlled: true,
+                hasWetSign: false,
+                zone
+              });
+            }
+          }
+          floorRenderer.sync(floorStore);
+          const pts = 60 + validation.enclosedHazardsCount * 20;
+          const gained = applyScoreDelta(vitals, pts);
+          controlsApplied += 1;
+          tapeCount += 1;
+          emitFeedback('yellow_tape', tx, tz, { sound: 'success', haptic: 'confirm', particle: 'success_sparkle' });
+          overlays.showToast(`${validation.message} (+${gained} pts).`, 'success');
+        } else {
+          applyScoreDelta(vitals, -10);
+          emitFeedback('yellow_tape', tx, tz, { sound: 'warning', haptic: 'warning', particle: 'warning_puff' });
+          overlays.showToast(`${validation.message} (-10 pts).`, 'danger');
+        }
+      } else {
+        activeTapePosts = [...activeTapePosts, { x: tx, z: tz }];
+        emitFeedback('yellow_tape', tx, tz, { sound: 'tape_snap', haptic: 'tap', particle: 'none' });
+        overlays.showToast(
+          activeTapePosts.length < 3
+            ? `Poste ${activeTapePosts.length} colocado. Coloca al menos 3 postes y vuelve al primero.`
+            : `Poste ${activeTapePosts.length} colocado. Vuelve al primer poste para cerrar la cinta 5S.`,
+          'info'
+        );
       }
       return;
     }
 
     const upperBlockId = worldStore.getWorldBlock(tx, FACILITY_FLOOR_Y + 2, tz);
-    if (
-      tool.id === 'report_tablet' &&
-      (frontBlockId === BlockId.LuminaireOff || upperBlockId === BlockId.LuminaireOff)
-    ) {
-      playerRenderer.triggerToolUse();
-      const gained = applyScoreDelta(vitals, 40);
-      reportsCount += 1;
-      soundEngine.playSuccess();
-      overlays.showToast(`Luminaria fundida reportada a Mantenimiento (+${gained} pts).`, 'success');
-      return;
+    if (tool.id === 'report_tablet') {
+      const reportKey = `${tx},${tz}`;
+      if (reportedTargetKeys.has(reportKey)) {
+        emitFeedback('report_tablet', tx, tz, { sound: 'warning', haptic: 'warning', particle: 'none' });
+        overlays.showToast('Este punto ya fue fotografiado y reportado en el turno.', 'info');
+        return;
+      }
+      if (frontBlockId === BlockId.LuminaireOff || upperBlockId === BlockId.LuminaireOff) {
+        reportedTargetKeys.add(reportKey);
+        tabletViewfinder.captureThumbnail(canvas);
+        const gained = applyScoreDelta(vitals, 40);
+        reportsCount += 1;
+        emitFeedback('report_tablet', tx, tz, { sound: 'success', haptic: 'confirm' });
+        overlays.showToast(`Foto y reporte enviado: luminaria fundida (+${gained} pts).`, 'success');
+        return;
+      }
+      const floorItem = floorStore.getAt(tx, FACILITY_FLOOR_Y, tz);
+      if (floorItem && !floorItem.controlled) {
+        reportedTargetKeys.add(reportKey);
+        tabletViewfinder.captureThumbnail(canvas);
+        floorItem.inspected = true;
+        const gained = applyScoreDelta(vitals, 35);
+        reportsCount += 1;
+        emitFeedback('report_tablet', tx, tz, { sound: 'success', haptic: 'confirm' });
+        overlays.showToast(`Foto y reporte enviado a SST (+${gained} pts).`, 'success');
+        return;
+      }
     }
 
-    const result = applySstToolOnFloor(tool.id, floorStore, tx, FACILITY_FLOOR_Y, tz, zone);
+    const result = applySstToolInteractive(
+      tool.id,
+      floorStore,
+      tx,
+      FACILITY_FLOOR_Y,
+      tz,
+      zone,
+      interactionState.mopCondition
+    );
+    // If cable_cover was applied cleanly, also cover up to 2 adjacent connected cables/hoses
+    if (tool.id === 'cable_cover' && result.applied) {
+      let extraCovered = 0;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        if (extraCovered >= 2) break;
+        const adj = floorStore.getAt(tx + dx, FACILITY_FLOOR_Y, tz + dz);
+        if (adj && (adj.kind === 'loose_cable' || adj.kind === 'air_hose')) {
+          adj.kind = 'cable_cover';
+          adj.controlled = true;
+          extraCovered += 1;
+        }
+      }
+    }
     floorRenderer.sync(floorStore);
+    if (result.nextMopCondition) {
+      interactionState.mopCondition = result.nextMopCondition;
+    }
+    if (result.healthDelta && result.healthDelta !== 0) {
+      vitals.health = Math.max(0, Math.min(100, vitals.health + result.healthDelta));
+    }
     if (result.applied) {
-      playerRenderer.triggerToolUse();
       const delta = applyScoreDelta(vitals, result.pointsDelta);
-      if (result.pointsDelta > 0) {
+      if (result.hazardResolvedId) {
         controlsApplied += 1;
         if (result.controlLevel === 'root_cause') rootCauseCount += 1;
-        if (tool.id === 'yellow_tape') tapeCount += 1;
+        if (tool.id === 'report_tablet') reportsCount += 1;
+      } else if (result.pointsDelta > 0 && tool.id !== 'mop' && tool.id !== 'spill_kit') {
+        controlsApplied += 1;
         if (tool.id === 'report_tablet') reportsCount += 1;
       }
-      if (result.sound === 'success') soundEngine.playSuccess();
-      else if (result.sound === 'warning') soundEngine.playWarning();
-      else soundEngine.playPlace();
+      emitFeedback(tool.id, tx, tz, {
+        sound: result.sound === 'success' ? 'success' : result.sound === 'warning' ? 'warning' : 'place',
+        haptic: result.pointsDelta < 0 ? 'warning' : 'confirm',
+        particle:
+          result.pointsDelta < 0
+            ? 'warning_puff'
+            : tool.id === 'mop'
+              ? 'water_splash'
+              : tool.id === 'spill_kit'
+                ? 'oil_granules'
+                : tool.id === 'cable_cover'
+                  ? 'spark'
+                  : 'success_sparkle'
+      });
 
-      overlays.showToast(result.message, result.pointsDelta > 0 ? 'success' : 'warning');
+      const fullMsg = result.whyReason
+        ? `${result.message} ${result.whyReason}${result.extraTask ? ` Tarea: ${result.extraTask}` : ''}`
+        : result.message;
+      overlays.showToast(fullMsg, result.pointsDelta < 0 ? 'danger' : result.pointsDelta > 0 ? 'success' : 'warning');
       tournamentClient.emitEvent({
         type: 'hazard_controlled',
         zone,
@@ -407,7 +609,7 @@ async function bootstrapEngine(): Promise<void> {
         isError: result.pointsDelta < 0
       });
     } else {
-      soundEngine.playWarning();
+      emitFeedback(tool.id, tx, tz, { sound: 'warning', haptic: 'warning', particle: 'none' });
       overlays.showToast(result.message, 'warning');
     }
   };
@@ -487,6 +689,14 @@ async function bootstrapEngine(): Promise<void> {
   };
 
   const resetTurn = (newSeed: number): void => {
+    interactionState.carrying = 'none';
+    interactionState.carryingLabel = null;
+    interactionState.mopCondition = 'clean';
+    interactionState.discoveredClues.clear();
+    activeTapePosts = [];
+    reportedTargetKeys.clear();
+    tapeRenderer.clearAll();
+    tabletViewfinder.setActive(false);
     facilityBuilt = false;
     walkTarget = null;
     vitals = createInitialVitals();
@@ -520,7 +730,10 @@ async function bootstrapEngine(): Promise<void> {
     onJump: () => inputManager.triggerJumpBuffer(),
     onInspect: handleInspect,
     onUseTool: handleUseTool,
-    onRotateCamera: () => dioramaCam.rotate90(1),
+    onRotateCamera: () => {
+      dioramaCam.rotate90(1);
+      emitFeedback('rotate', playerState.x, playerState.z, { particle: 'none', pose: 'none' });
+    },
     onFloorTap: (cx, cy) => handlePrimaryPointer(cx, cy),
     onAudioUnlock: () => soundEngine.unlock()
   });
@@ -569,8 +782,18 @@ async function bootstrapEngine(): Promise<void> {
       onResetWorld: (newSeed: number) => resetTurn(newSeed),
       onSlotClick: (slotIndex: number) => inputManager.setSelectedSlot(slotIndex),
       onOpenAdmin: () => void adminModal.show(),
-      onFinishTurn: finishTurn,
-      onRotateView: () => dioramaCam.rotate90(1)
+      onFinishTurn: () => {
+        const openHazards = Array.from(floorStore.values()).filter((e) => !e.controlled).length;
+        if (openHazards > 0) {
+          overlays.showFinishConfirm(openHazards, finishTurn);
+        } else {
+          finishTurn();
+        }
+      },
+      onRotateView: () => {
+        dioramaCam.rotate90(1);
+        emitFeedback('rotate', playerState.x, playerState.z, { particle: 'none', pose: 'none' });
+      }
     },
     deltaStore.getSeed()
   );
@@ -633,7 +856,10 @@ async function bootstrapEngine(): Promise<void> {
       handleInspect();
     },
     onInspect: handleInspect,
-    onRotateCamera: (step) => dioramaCam.rotate90(step),
+    onRotateCamera: (step) => {
+      dioramaCam.rotate90(step);
+      emitFeedback('rotate', playerState.x, playerState.z, { particle: 'none', pose: 'none' });
+    },
     onZoom: (deltaY) => dioramaCam.zoomBy(deltaY),
     onPauseToggle: () => {
       if (!overlays.hasOpenModal() && !touchControls.isVisible()) {
@@ -734,14 +960,15 @@ async function bootstrapEngine(): Promise<void> {
             }
           );
 
+          const carryMods = getCarryMovementModifiers(interactionState);
           const result = stepPlayerPhysics(
             playerState,
             {
-              forward: merged.forward,
-              strafe: merged.strafe,
+              forward: merged.forward * carryMods.speedMultiplier,
+              strafe: merged.strafe * carryMods.speedMultiplier,
               yaw: camYaw,
-              jump: merged.jumpPressed || merged.jumpBuffered,
-              sprint: merged.sprint
+              jump: carryMods.canJump && (merged.jumpPressed || merged.jumpBuffered),
+              sprint: carryMods.canSprint && merged.sprint
             },
             worldStore,
             FIXED_DT
@@ -749,10 +976,22 @@ async function bootstrapEngine(): Promise<void> {
 
           if (result.jumped) {
             inputManager.consumeJumpBuffer();
-            soundEngine.playJump();
+            playerRenderer.triggerJumpSquash(false);
+            particlePool.emit('sprint_dust', playerState.x, playerState.y, playerState.z);
+            spatialAudio.playAt('jump', playerState.x, playerState.z);
+            haptics.trigger('tap');
+            const jumpOverHazard = floorStore.getAtFootPosition(playerState.x, playerState.y, playerState.z);
+            if (jumpOverHazard && !jumpOverHazard.controlled) {
+              applyScoreDelta(vitals, -10);
+              particlePool.emit('warning_puff', playerState.x, playerState.y, playerState.z);
+              haptics.trigger('warning');
+              overlays.showToast('¡Acto inseguro! Saltar sobre un peligro sin controlarlo (-10 pts).', 'warning');
+            }
           }
           if (result.landed) {
-            soundEngine.playLand();
+            playerRenderer.triggerJumpSquash(true);
+            particlePool.emit('sprint_dust', playerState.x, playerState.y, playerState.z);
+            spatialAudio.playAt('land', playerState.x, playerState.z);
           }
 
           replayBuffer.push({
@@ -848,26 +1087,34 @@ async function bootstrapEngine(): Promise<void> {
           triggeredChallenges.add(mission.challengeId);
           const ch = getShuffledChallenge(mission.challengeId, deltaStore.getSeed());
           if (ch) {
-            overlays.showDecisionChallenge(ch, (opt) => {
-              const delta = applyScoreDelta(vitals, opt.pointsDelta);
-              vitals.health = Math.max(0, Math.min(100, vitals.health + opt.healthDelta));
-              if (opt.isCorrect) {
-                soundEngine.playSuccess();
-                if (mission.zone === 'oficina') officeChallengeSolved = true;
-              } else {
-                soundEngine.playWarning();
-              }
-              overlays.showToast(opt.feedback, opt.isCorrect ? 'success' : 'danger');
-              tournamentClient.emitEvent({
-                type: 'decision_answered',
-                zone: mission.zone,
-                pointsDelta: delta,
-                healthAfter: vitals.health,
-                detail: opt.isCorrect ? 'Procedimiento correcto' : ch.title,
-                isError: !opt.isCorrect
-              });
-              if (!touchControls.isVisible()) inputManager.setSessionActive(true);
-            });
+            overlays.showDecisionChallenge(
+              ch,
+              (opt, evidenceBonusApplied) => {
+                const rawPts = evidenceBonusApplied ? Math.round(opt.pointsDelta * 1.25) : opt.pointsDelta;
+                const delta = applyScoreDelta(vitals, rawPts);
+                vitals.health = Math.max(0, Math.min(100, vitals.health + opt.healthDelta));
+                if (opt.isCorrect) {
+                  soundEngine.playSuccess();
+                  if (mission.zone === 'oficina') officeChallengeSolved = true;
+                } else {
+                  soundEngine.playWarning();
+                }
+                overlays.showToast(
+                  evidenceBonusApplied ? `${opt.feedback} (Bono evidencia ×1.25)` : opt.feedback,
+                  opt.isCorrect ? 'success' : 'danger'
+                );
+                tournamentClient.emitEvent({
+                  type: 'decision_answered',
+                  zone: mission.zone,
+                  pointsDelta: delta,
+                  healthAfter: vitals.health,
+                  detail: opt.isCorrect ? 'Procedimiento correcto' : ch.title,
+                  isError: !opt.isCorrect
+                });
+                if (!touchControls.isVisible()) inputManager.setSessionActive(true);
+              },
+              interactionState.discoveredClues
+            );
             inputManager.setSessionActive(false);
             hud.setPointerLocked(true);
           }
@@ -907,12 +1154,24 @@ async function bootstrapEngine(): Promise<void> {
     }
 
     const snap = inputManager.getSnapshot();
-    const isSprintingNow = snap.sprint || touchSnap.sprint;
+    const activeToolMeta = SST_TOOLS[snap.selectedSlot] ?? SST_TOOLS[0]!;
+    if (interactionState.activeTool === 'yellow_tape' && activeToolMeta.id !== 'yellow_tape' && activeTapePosts.length > 0) {
+      activeTapePosts = [];
+    }
+    interactionState.activeTool = activeToolMeta.id;
+    tabletViewfinder.setActive(activeToolMeta.id === 'report_tablet' && !overlays.hasOpenModal());
+    const isSprintingNow = (snap.sprint || touchSnap.sprint) && getCarryMovementModifiers(interactionState).canSprint;
 
+    spatialAudio.setListener(playerState.x, playerState.z, camYaw);
     dioramaCam.update(playerState.x, playerState.y, playerState.z, rawDtSec);
     const [fwdX, fwdZ] = dioramaCam.getViewForwardXZ();
     facilityRenderer.updateCutaway(playerState.x, playerState.z, fwdX, fwdZ);
 
+    playerRenderer.setToolVisualState(
+      interactionState.activeTool,
+      interactionState.carrying,
+      interactionState.mopCondition
+    );
     playerRenderer.sync(
       playerState.x,
       playerState.y,
@@ -924,6 +1183,16 @@ async function bootstrapEngine(): Promise<void> {
       fallStunSec > 0,
       rawDtSec
     );
+    if (isSprintingNow && playerState.onGround && Math.hypot(playerState.vx, playerState.vz) > 1.5) {
+      sprintDustTimer += rawDtSec;
+      if (sprintDustTimer >= 0.18) {
+        sprintDustTimer = 0;
+        particlePool.emit('sprint_dust', playerState.x, playerState.y, playerState.z);
+      }
+    } else {
+      sprintDustTimer = 0;
+    }
+    particlePool.update(rawDtSec);
     npcRenderer.sync(npcs, rawDtSec);
     floorRenderer.update(rawDtSec);
 
@@ -951,8 +1220,23 @@ async function bootstrapEngine(): Promise<void> {
 
     const activeCell = resolveInteractionCell();
     blockHighlight.setTarget(activeCell.wx, FACILITY_FLOOR_Y, activeCell.wz);
+    floorRenderer.setHoverPreview(activeCell.wx, FACILITY_FLOOR_Y, activeCell.wz, interactionState.activeTool);
+    tapeRenderer.syncActive(
+      activeTapePosts,
+      hoveredCell ? { x: hoveredCell.wx, z: hoveredCell.wz } : { x: activeCell.wx, z: activeCell.wz },
+      FACILITY_FLOOR_Y,
+      interactionState.activeTool === 'yellow_tape'
+    );
 
     voxelRenderer.render();
+    npcBubbles.update(
+      npcs,
+      floorStore,
+      voxelRenderer.camera,
+      window.innerWidth,
+      window.innerHeight,
+      overlays.hasOpenModal()
+    );
 
     const stats = voxelRenderer.getStats();
     window.__VOXEL_TELEMETRY__ = {
@@ -996,6 +1280,8 @@ async function bootstrapEngine(): Promise<void> {
     storage.close();
     hud.dispose();
     overlays.dispose();
+    tabletViewfinder.dispose();
+    npcBubbles.dispose();
     adminModal.dispose();
     touchControls.dispose();
     tournamentClient.dispose();
@@ -1005,6 +1291,8 @@ async function bootstrapEngine(): Promise<void> {
     floorRenderer.dispose();
     npcRenderer.dispose();
     playerRenderer.dispose();
+    particlePool.dispose();
+    tapeRenderer.dispose();
     facilityRenderer.dispose();
     modelCache.dispose();
     chunkStreamer.dispose();

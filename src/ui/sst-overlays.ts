@@ -3,6 +3,22 @@ import type { RadioMessage } from '../core/radio/supervisor-radio';
 import type { InjuryRecord } from '../core/player/vitals';
 import type { IncidentInvestigationReport } from '../core/replay/replay-buffer';
 import { SST_MEDALS } from '../core/medals/medals';
+import {
+  HIERARCHY_PYRAMID,
+  SITUATION_PROFILES
+} from '../core/sst/gtc45-hierarchy';
+
+function renderSpeakerSvg(bgHex: string, helmetHex: string): string {
+  return `<svg width="56" height="56" viewBox="0 0 64 64" aria-hidden="true">
+    <circle cx="32" cy="32" r="30" fill="${bgHex}"/>
+    <circle cx="32" cy="34" r="14" fill="#f1c27d"/>
+    <path d="M18 30 C18 18 46 18 46 30 Z" fill="${helmetHex}"/>
+    <rect x="14" y="28" width="36" height="5" rx="2.5" fill="${helmetHex}"/>
+    <circle cx="27" cy="35" r="2" fill="#0f172a"/>
+    <circle cx="37" cy="35" r="2" fill="#0f172a"/>
+    <path d="M27 41 Q32 45 37 41" stroke="#0f172a" stroke-width="2" fill="none" stroke-linecap="round"/>
+  </svg>`;
+}
 
 export class SstOverlays {
   private readonly root: HTMLDivElement;
@@ -103,16 +119,41 @@ export class SstOverlays {
 
   showDecisionChallenge(
     challenge: ProcedureChallenge,
-    onChoose: (opt: DecisionOption) => void
+    onChoose: (opt: DecisionOption, evidenceBonusApplied: boolean) => void,
+    discoveredClues?: ReadonlySet<string>
   ): void {
     this.decisionModal.innerHTML = '';
+    const profile = SITUATION_PROFILES[challenge.id];
+    const cluesFound = profile
+      ? profile.expectedClues.filter((c) => discoveredClues?.has(c.key)).length
+      : 0;
+    const hasEvidenceBonus = cluesFound > 0;
+
     const card = document.createElement('div');
-    card.className = 'sst-modal-card';
-    card.innerHTML = `
-      <div class="sst-norm-tag">${challenge.normRef}</div>
-      <h3>${challenge.title}</h3>
-      <p>${challenge.prompt}</p>
-    `;
+    card.className = 'sst-modal-card sst-situation-card';
+
+    const headerHtml = profile
+      ? `<div class="sst-situation-header">
+          <div class="sst-avatar-badge">${renderSpeakerSvg(profile.avatarBg, profile.helmetHex)}</div>
+          <div>
+            <div class="sst-norm-tag">${challenge.normRef}</div>
+            <div class="sst-speaker-line"><strong>${profile.speakerName}</strong> · ${profile.speakerRole}</div>
+            <h3>${challenge.title}</h3>
+          </div>
+        </div>
+        <div class="sst-clues-row">
+          ${profile.expectedClues
+            .map((c) => {
+              const found = discoveredClues?.has(c.key);
+              return `<span class="sst-clue-chip ${found ? 'found' : ''}">${found ? '✓' : '🔒'} ${c.label}</span>`;
+            })
+            .join('')}
+          ${hasEvidenceBonus ? '<span class="sst-clue-chip bonus">Bono evidencia ×1.25</span>' : ''}
+        </div>`
+      : `<div class="sst-norm-tag">${challenge.normRef}</div><h3>${challenge.title}</h3>`;
+
+    card.innerHTML = `${headerHtml}<p class="sst-situation-prompt">${challenge.prompt}</p>`;
+
     const list = document.createElement('div');
     list.className = 'sst-options-list';
 
@@ -123,8 +164,40 @@ export class SstOverlays {
       btn.textContent = opt.text;
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.decisionModal.classList.add('hidden');
-        onChoose(opt);
+        const highlightRank = opt.isCorrect ? 1 : 5;
+        const gtcBefore = profile?.beforeRisk;
+        const gtcAfter = opt.isCorrect ? profile?.afterRisk : profile?.beforeRisk;
+
+        const pyramidHtml = HIERARCHY_PYRAMID.map(
+          (tier) =>
+            `<div class="sst-pyr-tier ${tier.rank === highlightRank ? 'active' : ''}" style="border-left: 4px solid ${tier.color};">
+              <span>${tier.rank}. ${tier.label}</span>
+            </div>`
+        ).join('');
+
+        const compareHtml =
+          gtcBefore && gtcAfter
+            ? `<div class="sst-gtc-compare">
+                <div><span>Riesgo Inicial</span><strong style="color:${gtcBefore.colorHex}">${gtcBefore.label}</strong></div>
+                <div class="sst-gtc-arrow">➔</div>
+                <div><span>Tras tu decisión</span><strong style="color:${gtcAfter.colorHex}">${gtcAfter.label}</strong></div>
+              </div>`
+            : '';
+
+        list.innerHTML = `
+          <div class="sst-feedback-box ${opt.isCorrect ? 'ok' : 'bad'}">
+            <strong>${opt.isCorrect ? '✓ Decisión segura' : '⚠ Riesgo latente'}</strong>
+            <p>${opt.feedback}</p>
+          </div>
+          ${compareHtml}
+          <div class="sst-pyramid-list">${pyramidHtml}</div>
+          <button type="button" id="sst-situation-next" class="hud-btn hud-btn-primary" style="margin-top:10px;">Continuar Turno</button>
+        `;
+        list.querySelector('#sst-situation-next')?.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.decisionModal.classList.add('hidden');
+          onChoose(opt, hasEvidenceBonus && opt.isCorrect);
+        });
       });
       list.appendChild(btn);
     }
@@ -209,6 +282,30 @@ export class SstOverlays {
       onRestart();
     });
     this.summaryModal.querySelector('#sst-summary-close')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.summaryModal.classList.add('hidden');
+    });
+  }
+
+  showFinishConfirm(openHazardsCount: number, onConfirm: () => void): void {
+    this.summaryModal.innerHTML = `
+      <div class="sst-modal-card">
+        <div class="sst-norm-tag">Confirmación de Cierre de Turno</div>
+        <h3>Aún quedan ${openHazardsCount} peligro(s) sin controlar</h3>
+        <p>Si finalizas el turno ahora, los riesgos pendientes seguirán expuestos en la planta. ¿Deseas cerrar el turno o seguir inspeccionando?</p>
+        <div style="margin-top:16px; display:flex; gap:10px;">
+          <button type="button" id="sst-confirm-finish" class="hud-btn hud-btn-primary">Finalizar de todas formas</button>
+          <button type="button" id="sst-cancel-finish" class="hud-btn hud-btn-secondary">Seguir en Planta</button>
+        </div>
+      </div>
+    `;
+    this.summaryModal.classList.remove('hidden');
+    this.summaryModal.querySelector('#sst-confirm-finish')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.summaryModal.classList.add('hidden');
+      onConfirm();
+    });
+    this.summaryModal.querySelector('#sst-cancel-finish')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.summaryModal.classList.add('hidden');
     });

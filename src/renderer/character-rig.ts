@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { HeldToolRenderer } from './held-tool-renderer';
 import type { ModelCache } from './model-cache';
 
 export type CharacterAnimState = 'idle' | 'walk' | 'sprint' | 'jump' | 'fall' | 'interact';
@@ -44,7 +45,12 @@ export class CharacterRig {
   private activeAction: THREE.AnimationAction | null = null;
   private currentAnim: CharacterAnimState = 'idle';
   private interactTimer = 0;
+  private squashTimer = 0;
+  private squashTargetY = 1;
+  private squashTargetXZ = 1;
   private loaded = false;
+  private heldTool: HeldToolRenderer | null = null;
+  private characterRoot: THREE.Object3D | null = null;
 
   constructor(
     private readonly modelCache: ModelCache,
@@ -77,7 +83,11 @@ export class CharacterRig {
 
       // Scale character cleanly to ~1.65m worker height
       root.scale.setScalar(2.45);
+      this.characterRoot = root;
       this.group.add(root);
+      if (this.heldTool) {
+        this.heldTool.attachToCharacter(root);
+      }
 
       // Tint helmet & vest materials cleanly
       helmetGroup.traverse((obj) => {
@@ -131,6 +141,19 @@ export class CharacterRig {
     }
   }
 
+  attachHeldTool(heldTool: HeldToolRenderer): void {
+    this.heldTool = heldTool;
+    if (this.characterRoot) {
+      heldTool.attachToCharacter(this.characterRoot);
+    }
+  }
+
+  triggerSquash(scaleXZ: number, scaleY: number, durationSec = 0.22): void {
+    this.squashTargetXZ = scaleXZ;
+    this.squashTargetY = scaleY;
+    this.squashTimer = durationSec;
+  }
+
   triggerInteract(duration = 0.5): void {
     this.interactTimer = duration;
     this.playState('interact', false);
@@ -171,6 +194,18 @@ export class CharacterRig {
   update(dt: number): void {
     if (this.interactTimer > 0) {
       this.interactTimer = Math.max(0, this.interactTimer - dt);
+    }
+    if (this.squashTimer > 0) {
+      this.squashTimer = Math.max(0, this.squashTimer - dt);
+      const t = this.squashTimer / 0.22;
+      const xz = 1 + (this.squashTargetXZ - 1) * t;
+      const y = 1 + (this.squashTargetY - 1) * t;
+      this.group.scale.set(xz, y, xz);
+    } else if (this.group.scale.y !== 1) {
+      this.group.scale.set(1, 1, 1);
+    }
+    if (this.heldTool) {
+      this.heldTool.update(dt);
     }
     if (this.mixer) {
       this.mixer.update(dt);

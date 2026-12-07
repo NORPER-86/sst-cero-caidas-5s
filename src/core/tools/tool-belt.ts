@@ -1,4 +1,5 @@
 import { FLOOR_LAYER_META, type FloorLayerEntry, type FloorLayerStore } from '../floor-layers';
+import type { MopCondition } from '../interaction/interaction-engine';
 
 export type SstToolId =
   | 'hand'
@@ -89,10 +90,146 @@ export type ControlLevel =
 export interface ToolActionResult {
   readonly applied: boolean;
   readonly pointsDelta: number;
+  readonly healthDelta?: number;
   readonly controlLevel: ControlLevel;
   readonly message: string;
+  readonly whyReason?: string;
+  readonly extraTask?: string;
+  readonly nextMopCondition?: MopCondition;
   readonly sound: 'place' | 'break' | 'warning' | 'success';
   readonly hazardResolvedId?: string;
+}
+
+export const MOP_WASH_STATION_POS: readonly [number, number] = [-2, 14];
+
+export function isAtMopWashStation(wx: number, wz: number): boolean {
+  return Math.hypot(wx - MOP_WASH_STATION_POS[0], wz - MOP_WASH_STATION_POS[1]) <= 1.6;
+}
+
+export function applySstToolInteractive(
+  toolId: SstToolId,
+  store: FloorLayerStore,
+  wx: number,
+  wy: number,
+  wz: number,
+  zone: FloorLayerEntry['zone'],
+  mopCondition: MopCondition = 'clean'
+): ToolActionResult {
+  if (toolId === 'mop' && isAtMopWashStation(wx, wz) && mopCondition !== 'clean') {
+    return {
+      applied: true,
+      pointsDelta: 25,
+      healthDelta: 0,
+      controlLevel: 'administrative',
+      nextMopCondition: 'clean',
+      message: '¡Trapero lavado y desinfectado en la Estación de Aseo! Ya puedes volver a usarlo (+25 pts).',
+      sound: 'success'
+    };
+  }
+
+  const existing = store.getAt(wx, wy, wz);
+  if (toolId === 'mop' && mopCondition === 'oil_contaminated') {
+    return {
+      applied: true,
+      pointsDelta: -10,
+      healthDelta: -5,
+      controlLevel: 'penalty',
+      nextMopCondition: 'oil_contaminated',
+      message: '¡Trapero contaminado con aceite! (-5% vida, -10 pts). Lávalo en la Estación de Aseo.',
+      whyReason: 'Un trapero impregnado de aceite resbala y contamina cualquier pasillo donde se pase.',
+      extraTask: 'Ve al balde azul en la esquina de Inducción para lavar/reemplazar el trapero.',
+      sound: 'warning'
+    };
+  }
+
+  if (existing && toolId === 'mop') {
+    if (existing.kind === 'oil_spill') {
+      existing.smearedByMop = true;
+      existing.remainingVolume = 1.25;
+      return {
+        applied: true,
+        pointsDelta: -25,
+        healthDelta: -15,
+        controlLevel: 'penalty',
+        nextMopCondition: 'oil_contaminated',
+        message: '¡Error de procedimiento! Trapeaste aceite: el derrame se esparció (-15% vida, -25 pts).',
+        whyReason: 'El aceite no se disuelve con agua; el trapero lo esparce, reduce la fricción y queda inutilizable.',
+        extraTask: 'Lava el trapero en la Estación de Aseo (Inducción) y usa Kit Antiderrames en el aceite.',
+        sound: 'warning'
+      };
+    }
+    if (existing.kind === 'water_puddle' || existing.kind === 'coffee_spill') {
+      const hadSign = existing.hasWetSign;
+      const prevVol = existing.remainingVolume ?? 1.0;
+      const nextVol = Math.max(0, Number((prevVol - 0.36).toFixed(2)));
+      existing.remainingVolume = nextVol;
+
+      if (nextVol > 0.05) {
+        const healthPen = !hadSign && prevVol >= 0.99 ? -8 : 0;
+        return {
+          applied: true,
+          pointsDelta: hadSign ? 20 : -5,
+          healthDelta: healthPen,
+          controlLevel: hadSign ? 'elimination' : 'penalty',
+          nextMopCondition: nextVol < 0.4 ? 'saturated' : mopCondition,
+          message: hadSign
+            ? `Limpiando derrame (${Math.round((1 - nextVol) * 100)}% seco). Sigue pasando el trapero.`
+            : '¡Sin señal previa! Trapeaste sin advertir el peligro (-8% vida). Coloca la señal primero.',
+          whyReason: hadSign ? undefined : 'Transitar o limpiar sin señalización expone a resbalones inmediatos.',
+          sound: hadSign ? 'place' : 'warning'
+        };
+      }
+
+      const bonus = hadSign ? 60 : 35;
+      store.deleteAt(wx, wy, wz);
+      return {
+        applied: true,
+        pointsDelta: bonus,
+        healthDelta: 0,
+        controlLevel: 'elimination',
+        nextMopCondition: 'clean',
+        message: hadSign
+          ? `¡Derrame completamente seco tras señalizar! (+${bonus} pts).`
+          : `Derrame secado sin señalización previa (+${bonus} pts).`,
+        sound: 'success',
+        hazardResolvedId: existing.id
+      };
+    }
+  }
+
+  if (existing && toolId === 'spill_kit' && existing.kind === 'oil_spill') {
+    const abs = existing.absorbentApplied ?? 0;
+    if (abs < 0.5) {
+      existing.absorbentApplied = 0.6;
+      return {
+        applied: true,
+        pointsDelta: 40,
+        healthDelta: 0,
+        controlLevel: 'elimination',
+        message: 'Absorbente granulado aplicado sobre el aceite (+40 pts). Aplica una vez más para sellar/instalar bandeja.',
+        sound: 'place'
+      };
+    }
+    const isSource = !existing.sourceControlled;
+    existing.kind = isSource ? 'drip_tray' : 'absorbent';
+    existing.controlled = true;
+    existing.sourceControlled = true;
+    existing.absorbentApplied = 1.0;
+    const pts = isSource ? 90 : 70;
+    return {
+      applied: true,
+      pointsDelta: pts,
+      healthDelta: 0,
+      controlLevel: isSource ? 'root_cause' : 'elimination',
+      message: isSource
+        ? `¡Control en la fuente! Bandeja de goteo y absorbente instalados (+${pts} pts).`
+        : `Aceite neutralizado y recogido con Kit Antiderrames (+${pts} pts).`,
+      sound: 'success',
+      hazardResolvedId: existing.id
+    };
+  }
+
+  return applySstToolOnFloor(toolId, store, wx, wy, wz, zone);
 }
 
 export function applySstToolOnFloor(

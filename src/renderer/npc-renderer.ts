@@ -1,89 +1,162 @@
 import * as THREE from 'three';
-import type { NpcWorker } from '../core/npc/npc-system';
+import type { NpcState, NpcWorker } from '../core/npc/npc-system';
+import { CharacterRig, type CharacterAnimState } from './character-rig';
+import type { ModelCache } from './model-cache';
+
+const MODEL_BY_VARIANT: Record<NpcWorker['modelVariant'], string> = {
+  male_a: 'char_male_a.glb',
+  male_b: 'char_male_b.glb',
+  female_a: 'char_female_a.glb',
+  female_b: 'char_female_b.glb'
+};
+
+interface NpcInstance {
+  readonly rig: CharacterRig;
+  readonly badgeSprite: THREE.Sprite;
+  lastBadgeState: NpcState | null;
+  smoothYaw: number;
+}
+
+const badgeTextureCache = new Map<string, THREE.CanvasTexture>();
+
+function getBadgeTexture(state: NpcState): THREE.CanvasTexture {
+  const key =
+    state === 'fallen'
+      ? 'fallen'
+      : state === 'at_risk'
+        ? 'at_risk'
+        : state === 'recovering'
+          ? 'recovering'
+          : 'ok';
+  const cached = badgeTextureCache.get(key);
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 96;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 96, 96);
+
+    const bg =
+      key === 'fallen'
+        ? '#ef4444'
+        : key === 'at_risk'
+          ? '#f59e0b'
+          : key === 'recovering'
+            ? '#3b82f6'
+            : '#10b981';
+
+    // White border + circular badge (Two Point style floating status icon)
+    ctx.beginPath();
+    ctx.arc(48, 48, 36, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(48, 48, 31, 0, Math.PI * 2);
+    ctx.fillStyle = bg;
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 40px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const glyph =
+      key === 'fallen' ? '!' : key === 'at_risk' ? '⚠' : key === 'recovering' ? '+' : '✓';
+    ctx.fillText(glyph, 48, 50);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  badgeTextureCache.set(key, tex);
+  return tex;
+}
 
 /**
- * Renders stylized 3D coworker characters (hard hat, high-vis vest, torso, legs)
- * with smooth movement and visible fall/recovery poses.
+ * Renders animated 3D coworker characters (Kenney skeletal rigs + SST helmet + vest)
+ * with smooth movement, fall poses, and Two Point-style floating status icons.
  */
 export class NpcRenderer {
-  private readonly group = new THREE.Group();
-  private readonly meshes = new Map<string, THREE.Group>();
+  readonly group = new THREE.Group();
+  private readonly instances = new Map<string, NpcInstance>();
 
-  constructor(scene: THREE.Scene) {
+  constructor(
+    scene: THREE.Scene,
+    private readonly modelCache: ModelCache
+  ) {
     this.group.name = 'sst-npcs';
     scene.add(this.group);
   }
 
-  sync(npcs: readonly NpcWorker[]): void {
+  sync(npcs: readonly NpcWorker[], dt = 1 / 60): void {
+    const now = performance.now() * 0.004;
+
     for (const npc of npcs) {
-      let charGroup = this.meshes.get(npc.id);
-      if (!charGroup) {
-        charGroup = this.createWorkerMesh(npc.vestColor);
-        this.group.add(charGroup);
-        this.meshes.set(npc.id, charGroup);
+      let entry = this.instances.get(npc.id);
+      if (!entry) {
+        const modelFile = MODEL_BY_VARIANT[npc.modelVariant] ?? 'char_male_a.glb';
+        const rig = new CharacterRig(this.modelCache, modelFile, npc.vestColor, npc.helmetColor);
+        const spriteMat = new THREE.SpriteMaterial({
+          map: getBadgeTexture(npc.state),
+          transparent: true,
+          depthTest: true
+        });
+        const badgeSprite = new THREE.Sprite(spriteMat);
+        badgeSprite.scale.set(0.62, 0.62, 1);
+        badgeSprite.position.set(0, 2.15, 0);
+        rig.group.add(badgeSprite);
+        this.group.add(rig.group);
+
+        entry = {
+          rig,
+          badgeSprite,
+          lastBadgeState: npc.state,
+          smoothYaw: npc.yaw
+        };
+        this.instances.set(npc.id, entry);
       }
 
-      charGroup.position.set(npc.x, npc.y, npc.z);
-      charGroup.rotation.y = npc.yaw;
+      entry.rig.group.position.set(npc.x, npc.y, npc.z);
 
-      if (npc.state === 'fallen') {
-        charGroup.rotation.x = Math.PI / 2;
-        charGroup.position.y = npc.y + 0.25;
-      } else {
-        charGroup.rotation.x = 0;
-        const bob = Math.sin(performance.now() * 0.008 + npc.x) * 0.04;
-        charGroup.position.y = npc.y + Math.abs(bob);
+      let diff = npc.yaw - entry.smoothYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      entry.smoothYaw += diff * Math.min(1, 12 * dt);
+      entry.rig.group.rotation.y = entry.smoothYaw;
+
+      const animState: CharacterAnimState =
+        npc.state === 'fallen' ? 'fall' : npc.state === 'recovering' ? 'idle' : 'walk';
+      entry.rig.setState(animState);
+      entry.rig.update(dt);
+
+      if (entry.lastBadgeState !== npc.state) {
+        entry.lastBadgeState = npc.state;
+        entry.badgeSprite.material.map = getBadgeTexture(npc.state);
+        entry.badgeSprite.material.needsUpdate = true;
       }
+
+      // Gentle float & urgency pulse on badge
+      const baseHeight = npc.state === 'fallen' ? 1.15 : 2.15;
+      entry.badgeSprite.position.y = baseHeight + Math.sin(now + npc.x) * 0.06;
+      const pulse =
+        npc.state === 'fallen' || npc.state === 'at_risk'
+          ? 0.68 + Math.sin(now * 2.4) * 0.08
+          : 0.52;
+      entry.badgeSprite.scale.set(pulse, pulse, 1);
     }
-  }
-
-  private createWorkerMesh(vestColor: number): THREE.Group {
-    const g = new THREE.Group();
-
-    const legs = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.72, 0.26),
-      new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.8 })
-    );
-    legs.position.y = 0.36;
-    legs.castShadow = true;
-
-    const torso = new THREE.Mesh(
-      new THREE.BoxGeometry(0.48, 0.62, 0.3),
-      new THREE.MeshStandardMaterial({ color: vestColor, roughness: 0.5 })
-    );
-    torso.position.y = 1.03;
-    torso.castShadow = true;
-
-    const head = new THREE.Mesh(
-      new THREE.BoxGeometry(0.34, 0.34, 0.34),
-      new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.7 })
-    );
-    head.position.y = 1.52;
-    head.castShadow = true;
-
-    const helmet = new THREE.Mesh(
-      new THREE.BoxGeometry(0.4, 0.16, 0.42),
-      new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35 })
-    );
-    helmet.position.y = 1.72;
-    helmet.castShadow = true;
-
-    g.add(legs, torso, head, helmet);
-    return g;
   }
 
   dispose(): void {
-    for (const g of this.meshes.values()) {
-      g.traverse((c) => {
-        if (c instanceof THREE.Mesh) {
-          c.geometry.dispose();
-          if (c.material instanceof THREE.Material) {
-            c.material.dispose();
-          }
-        }
-      });
+    for (const entry of this.instances.values()) {
+      entry.badgeSprite.material.dispose();
+      entry.rig.dispose();
     }
-    this.meshes.clear();
+    this.instances.clear();
+    for (const tex of badgeTextureCache.values()) {
+      tex.dispose();
+    }
+    badgeTextureCache.clear();
     this.group.removeFromParent();
   }
 }

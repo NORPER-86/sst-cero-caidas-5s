@@ -1,40 +1,61 @@
 import * as THREE from 'three';
 
+/**
+ * Sleek pulsing ground selection tile highlight for 3/4 isometric interaction.
+ */
 export class BlockHighlight {
-  readonly lineSegments: THREE.LineSegments;
-  private readonly geometry: THREE.EdgesGeometry;
-  private readonly material: THREE.LineBasicMaterial;
+  readonly mesh: THREE.Group;
+  private readonly ringGeo: THREE.RingGeometry;
+  private readonly ringMat: THREE.MeshBasicMaterial;
+  private readonly fillGeo: THREE.PlaneGeometry;
+  private readonly fillMat: THREE.MeshBasicMaterial;
 
   constructor(scene: THREE.Scene) {
-    const box = new THREE.BoxGeometry(1.004, 1.004, 1.004);
-    this.geometry = new EdgesGeometryWithDispose(box);
-    box.dispose();
+    this.mesh = new THREE.Group();
 
-    this.material = new THREE.LineBasicMaterial({
-      color: 0x101418,
+    this.ringGeo = new THREE.RingGeometry(0.38, 0.48, 4);
+    this.ringGeo.rotateZ(Math.PI / 4);
+    this.ringGeo.rotateX(-Math.PI / 2);
+    this.ringMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
       transparent: true,
-      opacity: 0.78
+      opacity: 0.9,
+      depthWrite: false
     });
+    const ringMesh = new THREE.Mesh(this.ringGeo, this.ringMat);
 
-    this.lineSegments = new THREE.LineSegments(this.geometry, this.material);
-    this.lineSegments.visible = false;
-    this.lineSegments.renderOrder = 10;
-    scene.add(this.lineSegments);
+    this.fillGeo = new THREE.PlaneGeometry(0.82, 0.82);
+    this.fillGeo.rotateX(-Math.PI / 2);
+    this.fillMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false
+    });
+    const fillMesh = new THREE.Mesh(this.fillGeo, this.fillMat);
+
+    this.mesh.add(fillMesh, ringMesh);
+    this.mesh.visible = false;
+    this.mesh.renderOrder = 10;
+    scene.add(this.mesh);
   }
 
   setTarget(bx: number, by: number, bz: number): void {
-    this.lineSegments.position.set(bx + 0.5, by + 0.5, bz + 0.5);
-    this.lineSegments.visible = true;
+    this.mesh.position.set(bx + 0.5, by + 1.03, bz + 0.5);
+    const pulse = 0.96 + Math.sin(performance.now() * 0.008) * 0.05;
+    this.mesh.scale.set(pulse, 1, pulse);
+    this.mesh.visible = true;
   }
 
   clearTarget(): void {
-    this.lineSegments.visible = false;
+    this.mesh.visible = false;
   }
 
   dispose(): void {
-    this.geometry.dispose();
-    this.material.dispose();
+    this.ringGeo.dispose();
+    this.ringMat.dispose();
+    this.fillGeo.dispose();
+    this.fillMat.dispose();
+    this.mesh.removeFromParent();
   }
 }
-
-class EdgesGeometryWithDispose extends THREE.EdgesGeometry {}

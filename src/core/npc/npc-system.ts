@@ -1,6 +1,8 @@
-import type { FloorLayerStore } from '../floor-layers';
+import { FLOOR_LAYER_META, type FloorLayerStore } from '../floor-layers';
 import { Mulberry32 } from '../rng';
 import type { FacilityZone } from '../scene-loader';
+import { CellReservationTable } from './cell-reservation';
+import { findGridPath, isWalkableCell, type GridCell, type WalkabilityView } from './pathfinding';
 
 export type NpcState = 'walking' | 'working' | 'cluttering' | 'at_risk' | 'fallen' | 'recovering';
 
@@ -10,6 +12,8 @@ export interface NpcWorker {
   readonly role: string;
   readonly zone: FacilityZone;
   readonly vestColor: number;
+  readonly helmetColor: number;
+  readonly modelVariant: 'male_a' | 'male_b' | 'female_a' | 'female_b';
   x: number;
   y: number;
   z: number;
@@ -18,11 +22,20 @@ export interface NpcWorker {
   stateTimer: number;
   waypointIndex: number;
   readonly waypoints: ReadonlyArray<readonly [number, number]>;
+  path?: GridCell[];
+  pathStep?: number;
 }
 
 export interface NpcStepOutcome {
-  readonly fallenNpc?: { readonly id: string; readonly name: string; readonly hazardInspected: boolean; readonly hazardLabel: string };
+  readonly fallenNpc?: {
+    readonly id: string;
+    readonly name: string;
+    readonly hazardInspected: boolean;
+    readonly hazardLabel: string;
+  };
 }
+
+export const NPC_FLOOR_Y = 10;
 
 export function createDefaultNpcs(): NpcWorker[] {
   return [
@@ -32,7 +45,9 @@ export function createDefaultNpcs(): NpcWorker[] {
       role: 'Auxiliar de Bodega',
       zone: 'bodega',
       vestColor: 0xf97316,
-      x: 4.5,
+      helmetColor: 0xfacc15,
+      modelVariant: 'male_a',
+      x: 3.5,
       y: 11,
       z: 4.5,
       yaw: 0,
@@ -40,10 +55,13 @@ export function createDefaultNpcs(): NpcWorker[] {
       stateTimer: 0,
       waypointIndex: 0,
       waypoints: [
-        [4.5, 4.5],
-        [15.5, 4.5],
-        [15.5, 11.5],
-        [4.5, 11.5]
+        [3.5, 4.5],
+        [4.5, 2.5],
+        [15.5, 2.5],
+        [15.5, 7.5],
+        [9.5, 7.5],
+        [9.5, 14.5],
+        [3.5, 14.5]
       ]
     },
     {
@@ -51,19 +69,21 @@ export function createDefaultNpcs(): NpcWorker[] {
       name: 'Laura (Oficina)',
       role: 'Auxiliar Administrativa',
       zone: 'oficina',
-      vestColor: 0x38bdf8,
+      vestColor: 0x0284c7,
+      helmetColor: 0xffffff,
+      modelVariant: 'female_a',
       x: 4.5,
       y: 11,
-      z: 21.5,
+      z: 22.5,
       yaw: 0,
       state: 'walking',
       stateTimer: 0,
       waypointIndex: 0,
       waypoints: [
-        [4.5, 21.5],
-        [14.5, 21.5],
+        [4.5, 22.5],
+        [14.5, 22.5],
         [14.5, 26.5],
-        [4.5, 26.5]
+        [5.5, 26.5]
       ]
     },
     {
@@ -72,30 +92,80 @@ export function createDefaultNpcs(): NpcWorker[] {
       role: 'Operario de Máquina',
       zone: 'taller',
       vestColor: 0xeab308,
-      x: 26.5,
+      helmetColor: 0x0ea5e9,
+      modelVariant: 'male_b',
+      x: 23.5,
       y: 11,
-      z: 21.5,
+      z: 22.5,
       yaw: 0,
       state: 'walking',
       stateTimer: 0,
       waypointIndex: 0,
       waypoints: [
-        [26.5, 21.5],
-        [34.5, 21.5],
+        [23.5, 22.5],
+        [34.5, 22.5],
         [34.5, 27.5],
-        [26.5, 27.5]
+        [24.5, 27.5]
+      ]
+    },
+    {
+      id: 'npc-induccion',
+      name: 'Sofía (Inducción)',
+      role: 'Brigadista SST',
+      zone: 'induccion',
+      vestColor: 0x0d9488,
+      helmetColor: 0xffffff,
+      modelVariant: 'female_b',
+      x: -3.5,
+      y: 11,
+      z: 13.5,
+      yaw: 0,
+      state: 'walking',
+      stateTimer: 0,
+      waypointIndex: 0,
+      waypoints: [
+        [-3.5, 13.5],
+        [-7.5, 13.5],
+        [-7.5, 3.5],
+        [-3.5, 3.5]
       ]
     }
   ];
 }
 
+export function validateNpcWaypoints(world: WalkabilityView, npcs: readonly NpcWorker[]): void {
+  for (const npc of npcs) {
+    if (!isWalkableCell(world, Math.floor(npc.x), Math.floor(npc.z), NPC_FLOOR_Y)) {
+      throw new Error(
+        `Invalid NPC spawn for ${npc.id} (${npc.zone}) at (${npc.x}, ${npc.z}): cell is blocked.`
+      );
+    }
+    for (const [wx, wz] of npc.waypoints) {
+      if (!isWalkableCell(world, Math.floor(wx), Math.floor(wz), NPC_FLOOR_Y)) {
+        throw new Error(
+          `Invalid NPC waypoint for ${npc.id} (${npc.zone}) at (${wx}, ${wz}): cell is blocked.`
+        );
+      }
+    }
+  }
+}
+
+const sharedReservations = new CellReservationTable();
+
 export function stepNpcs(
   npcs: NpcWorker[],
   floors: FloorLayerStore,
   dt: number,
-  rng: Mulberry32
+  rng: Mulberry32,
+  world?: WalkabilityView
 ): NpcStepOutcome {
   let fallenNpc: NpcStepOutcome['fallenNpc'] | undefined;
+  sharedReservations.clear();
+
+  // Claim current cells first so stationary/recovering NPCs are avoided
+  for (const npc of npcs) {
+    sharedReservations.reserve(npc.id, Math.floor(npc.x), Math.floor(npc.z));
+  }
 
   for (const npc of npcs) {
     if (npc.state === 'fallen' || npc.state === 'recovering') {
@@ -107,23 +177,93 @@ export function stepNpcs(
       continue;
     }
 
-    const target = npc.waypoints[npc.waypointIndex] ?? [npc.x, npc.z];
-    const dx = target[0] - npc.x;
-    const dz = target[1] - npc.z;
+    const goal = npc.waypoints[npc.waypointIndex] ?? [npc.x, npc.z];
+    let targetX = goal[0];
+    let targetZ = goal[1];
+
+    if (world) {
+      const currentCellX = Math.floor(npc.x);
+      const currentCellZ = Math.floor(npc.z);
+      const goalCellX = Math.floor(goal[0]);
+      const goalCellZ = Math.floor(goal[1]);
+
+      const pathMatchesGoal =
+        npc.path &&
+        npc.path.length > 0 &&
+        npc.path[npc.path.length - 1]!.x === goalCellX &&
+        npc.path[npc.path.length - 1]!.z === goalCellZ;
+
+      let pathValid = Boolean(pathMatchesGoal);
+      if (pathValid && npc.path) {
+        for (const step of npc.path) {
+          if (!isWalkableCell(world, step.x, step.z, NPC_FLOOR_Y)) {
+            pathValid = false;
+            break;
+          }
+        }
+      }
+
+      if (!pathValid) {
+        npc.path = findGridPath(world, currentCellX, currentCellZ, goalCellX, goalCellZ, NPC_FLOOR_Y);
+        npc.pathStep = 0;
+      }
+
+      if (npc.path && npc.path.length > 0) {
+        const stepIdx = Math.min(npc.pathStep ?? 0, npc.path.length - 1);
+        const stepCell = npc.path[stepIdx]!;
+        const isLastStep = stepIdx === npc.path.length - 1;
+        targetX = isLastStep ? goal[0] : stepCell.x + 0.5;
+        targetZ = isLastStep ? goal[1] : stepCell.z + 0.5;
+
+        const dStep = Math.hypot(targetX - npc.x, targetZ - npc.z);
+        if (dStep < 0.18) {
+          if (!isLastStep) {
+            npc.pathStep = stepIdx + 1;
+          } else {
+            npc.waypointIndex = (npc.waypointIndex + 1) % npc.waypoints.length;
+            npc.path = undefined;
+            npc.pathStep = 0;
+          }
+        }
+      } else {
+        // Fallback: advance to next waypoint if current waypoint was blocked by player edit
+        npc.waypointIndex = (npc.waypointIndex + 1) % npc.waypoints.length;
+      }
+    } else {
+      const distDirect = Math.hypot(targetX - npc.x, targetZ - npc.z);
+      if (distDirect < 0.2) {
+        npc.waypointIndex = (npc.waypointIndex + 1) % npc.waypoints.length;
+      }
+    }
+
+    const dx = targetX - npc.x;
+    const dz = targetZ - npc.z;
     const dist = Math.hypot(dx, dz);
 
-    if (dist < 0.2) {
-      npc.waypointIndex = (npc.waypointIndex + 1) % npc.waypoints.length;
-    } else {
+    if (dist >= 0.05) {
       const speed = 1.65;
-      npc.x += (dx / dist) * speed * dt;
-      npc.z += (dz / dist) * speed * dt;
+      const nx = npc.x + (dx / dist) * speed * dt;
+      const nz = npc.z + (dz / dist) * speed * dt;
+      const nextCellX = Math.floor(nx);
+      const nextCellZ = Math.floor(nz);
+
+      const canEnterCell =
+        (!world || isWalkableCell(world, nextCellX, nextCellZ, NPC_FLOOR_Y)) &&
+        sharedReservations.reserve(npc.id, nextCellX, nextCellZ);
+
+      if (canEnterCell) {
+        npc.x = nx;
+        npc.z = nz;
+      } else if (world) {
+        npc.path = undefined;
+      }
       npc.yaw = Math.atan2(dx, dz);
     }
 
-    const footHazard = floors.getAt(Math.floor(npc.x), 10, Math.floor(npc.z));
+    const footHazard = floors.getAt(Math.floor(npc.x), NPC_FLOOR_Y, Math.floor(npc.z));
     if (footHazard && !footHazard.controlled && !footHazard.hasWetSign) {
-      const fallProb = 0.25 * dt;
+      npc.state = 'at_risk';
+      const fallProb = 0.28 * dt;
       if (rng.next() < fallProb) {
         npc.state = 'fallen';
         npc.stateTimer = 4.0;
@@ -131,9 +271,11 @@ export function stepNpcs(
           id: npc.id,
           name: npc.name,
           hazardInspected: footHazard.inspected,
-          hazardLabel: footHazard.kind
+          hazardLabel: FLOOR_LAYER_META[footHazard.kind].label
         };
       }
+    } else {
+      npc.state = 'walking';
     }
   }
 

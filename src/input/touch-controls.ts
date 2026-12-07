@@ -4,6 +4,8 @@ export interface TouchControlsCallbacks {
   onJump: () => void;
   onInspect: () => void;
   onUseTool: () => void;
+  onRotateCamera?: () => void;
+  onFloorTap?: (clientX: number, clientY: number) => void;
   onAudioUnlock: () => void;
 }
 
@@ -16,18 +18,17 @@ export interface TouchSnapshot {
 }
 
 const JOYSTICK_RADIUS_PX = 52;
-const LOOK_SENSITIVITY = 0.0045;
 
 /**
- * Full-immersion mobile touch overlay:
+ * Ergonomic 3/4 mobile touch overlay:
  * - Left half: floating virtual joystick (multi-touch pointerId isolated)
- * - Right half: smooth camera look drag (pointerId isolated)
- * - Right-bottom: >=56px action buttons (Saltar, Inspeccionar, Usar, Correr)
+ * - Right half: tap on floor/hazard to walk toward cell or interact
+ * - Right-bottom: >=56px action buttons (Saltar, Inspeccionar, Usar, Correr, Rotar 90°)
  */
 export class TouchControls {
   private readonly root: HTMLDivElement;
   private readonly moveZone: HTMLDivElement;
-  private readonly lookZone: HTMLDivElement;
+  private readonly tapZone: HTMLDivElement;
   private readonly joystickBase: HTMLDivElement;
   private readonly joystickKnob: HTMLDivElement;
   private readonly sprintBtn: HTMLButtonElement;
@@ -36,12 +37,6 @@ export class TouchControls {
   private moveOriginX = 0;
   private moveOriginY = 0;
   private vector: JoystickVector = { x: 0, y: 0, magnitude: 0 };
-
-  private lookPointerId: number | null = null;
-  private lastLookX = 0;
-  private lastLookY = 0;
-  private lookDeltaYaw = 0;
-  private lookDeltaPitch = 0;
 
   private sprintActive = false;
   private jumpActive = false;
@@ -63,17 +58,24 @@ export class TouchControls {
     this.joystickBase.appendChild(this.joystickKnob);
     this.moveZone.appendChild(this.joystickBase);
 
-    this.lookZone = document.createElement('div');
-    this.lookZone.className = 'touch-zone touch-zone-look';
-    this.lookZone.setAttribute('aria-label', 'Control de cámara');
+    this.tapZone = document.createElement('div');
+    this.tapZone.className = 'touch-zone touch-zone-look';
+    this.tapZone.setAttribute('aria-label', 'Tocar piso o peligro');
 
     const actionsWrap = document.createElement('div');
     actionsWrap.className = 'touch-actions';
 
+    const rotateBtn = this.createActionButton('Rotar 90°', 'touch-btn touch-btn-rotate');
     this.sprintBtn = this.createActionButton('Correr', 'touch-btn touch-btn-sprint');
     const inspectBtn = this.createActionButton('Inspeccionar', 'touch-btn touch-btn-inspect');
     const useBtn = this.createActionButton('Usar', 'touch-btn touch-btn-use');
     const jumpBtn = this.createActionButton('Saltar', 'touch-btn touch-btn-jump');
+
+    rotateBtn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      this.callbacks.onAudioUnlock();
+      this.callbacks.onRotateCamera?.();
+    });
 
     this.sprintBtn.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
@@ -107,17 +109,18 @@ export class TouchControls {
       this.jumpActive = false;
     });
 
+    actionsWrap.appendChild(rotateBtn);
     actionsWrap.appendChild(this.sprintBtn);
     actionsWrap.appendChild(inspectBtn);
     actionsWrap.appendChild(useBtn);
     actionsWrap.appendChild(jumpBtn);
 
     this.root.appendChild(this.moveZone);
-    this.root.appendChild(this.lookZone);
+    this.root.appendChild(this.tapZone);
     this.root.appendChild(actionsWrap);
 
     this.bindMoveEvents();
-    this.bindLookEvents();
+    this.bindTapEvents();
     document.body.appendChild(this.root);
   }
 
@@ -173,39 +176,11 @@ export class TouchControls {
     this.moveZone.addEventListener('pointercancel', resetMove);
   }
 
-  private bindLookEvents(): void {
-    this.lookZone.addEventListener('pointerdown', (e) => {
-      if (this.lookPointerId !== null) {
-        return;
-      }
+  private bindTapEvents(): void {
+    this.tapZone.addEventListener('pointerdown', (e) => {
       this.callbacks.onAudioUnlock();
-      this.lookPointerId = e.pointerId;
-      this.lastLookX = e.clientX;
-      this.lastLookY = e.clientY;
-      this.lookZone.setPointerCapture?.(e.pointerId);
+      this.callbacks.onFloorTap?.(e.clientX, e.clientY);
     });
-
-    this.lookZone.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== this.lookPointerId) {
-        return;
-      }
-      const dx = e.clientX - this.lastLookX;
-      const dy = e.clientY - this.lastLookY;
-      this.lastLookX = e.clientX;
-      this.lastLookY = e.clientY;
-      this.lookDeltaYaw -= dx * LOOK_SENSITIVITY;
-      this.lookDeltaPitch -= dy * LOOK_SENSITIVITY;
-    });
-
-    const resetLook = (e: PointerEvent): void => {
-      if (e.pointerId !== this.lookPointerId) {
-        return;
-      }
-      this.lookPointerId = null;
-    };
-
-    this.lookZone.addEventListener('pointerup', resetLook);
-    this.lookZone.addEventListener('pointercancel', resetLook);
   }
 
   setVisible(visible: boolean): void {
@@ -221,24 +196,18 @@ export class TouchControls {
   }
 
   consumeSnapshot(): TouchSnapshot {
-    const snap: TouchSnapshot = {
+    return {
       vector: this.vector,
-      lookDeltaYaw: this.lookDeltaYaw,
-      lookDeltaPitch: this.lookDeltaPitch,
+      lookDeltaYaw: 0,
+      lookDeltaPitch: 0,
       sprint: this.sprintActive,
       jumpPressed: this.jumpActive
     };
-    this.lookDeltaYaw = 0;
-    this.lookDeltaPitch = 0;
-    return snap;
   }
 
   resetAll(): void {
     this.movePointerId = null;
-    this.lookPointerId = null;
     this.vector = { x: 0, y: 0, magnitude: 0 };
-    this.lookDeltaYaw = 0;
-    this.lookDeltaPitch = 0;
     this.jumpActive = false;
     this.joystickBase.classList.remove('active');
   }

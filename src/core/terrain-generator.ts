@@ -41,7 +41,20 @@ export class TerrainGenerator {
 
     const normalized = total / maxAmplitude; // roughly [-1, 1]
     const rawHeight = Math.round(BASE_HEIGHT + normalized * HEIGHT_AMPLITUDE);
-    return Math.max(4, Math.min(CHUNK_SIZE_Y - 12, rawHeight));
+    const clampedRaw = Math.max(4, Math.min(CHUNK_SIZE_Y - 12, rawHeight));
+
+    // Smoothly taper terrain around the company campus into a gentle landscaped valley
+    const dxCampus = wx < -16 ? -16 - wx : wx > 48 ? wx - 48 : 0;
+    const dzCampus = wz < -16 ? -16 - wz : wz > 48 ? wz - 48 : 0;
+    const campusDist = Math.max(dxCampus, dzCampus);
+    if (campusDist > 0) {
+      const t = Math.min(1, campusDist / 26);
+      const smoothT = t * t * (3 - 2 * t);
+      const gentleHill = 10 + Math.max(0, (clampedRaw - 12) * 0.48);
+      return Math.round(10 + (gentleHill - 10) * smoothT);
+    }
+
+    return clampedRaw;
   }
 
   private getTreeSpecAt(wx: number, wz: number): { trunkHeight: number; surfaceY: number } | null {
@@ -61,6 +74,11 @@ export class TerrainGenerator {
     // ~38% of 5x5 cells spawn a tree if terrain is Grass above sand level
     const spawnRoll = (cellHash >>> 8) & 0xff;
     if (spawnRoll > 98) {
+      return null;
+    }
+
+    // Avoid spawning procedural voxel trees directly inside/against the facility perimeter
+    if (wx >= -22 && wx <= 54 && wz >= -22 && wz <= 38) {
       return null;
     }
 

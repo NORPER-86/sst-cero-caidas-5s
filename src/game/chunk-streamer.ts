@@ -1,5 +1,13 @@
 import { VoxelChunk } from '../core/chunk';
-import { chunkKey, parseChunkKey, worldToChunkCoord } from '../core/coords';
+import {
+  CHUNK_SIZE_X,
+  CHUNK_SIZE_Y,
+  CHUNK_SIZE_Z,
+  chunkKey,
+  paddedBlockIndex,
+  parseChunkKey,
+  worldToChunkCoord
+} from '../core/coords';
 import { greedyMeshChunk } from '../core/greedy-mesher';
 import { DEFAULT_WORLD_SEED } from '../core/terrain-generator';
 import { WorldStore } from '../core/world-store';
@@ -17,6 +25,45 @@ export interface ChunkStreamerOptions {
   readonly seed?: number;
   readonly deltaProvider?: DeltaProvider;
   readonly maxInFlight?: number;
+  readonly maskFacilityForRender?: boolean;
+}
+
+const FACILITY_MASK_MIN_X = -14;
+const FACILITY_MASK_MAX_X = 40;
+const FACILITY_MASK_MIN_Z = -12;
+const FACILITY_MASK_MAX_Z = 32;
+
+function overlapsFacility(cx: number, cz: number): boolean {
+  const baseWx = cx * CHUNK_SIZE_X;
+  const baseWz = cz * CHUNK_SIZE_Z;
+  return !(
+    baseWx + CHUNK_SIZE_X < FACILITY_MASK_MIN_X ||
+    baseWx - 1 > FACILITY_MASK_MAX_X ||
+    baseWz + CHUNK_SIZE_Z < FACILITY_MASK_MIN_Z ||
+    baseWz - 1 > FACILITY_MASK_MAX_Z
+  );
+}
+
+function maskFacilityInPadded(padded: Uint8Array, cx: number, cz: number): Uint8Array {
+  if (!overlapsFacility(cx, cz)) {
+    return padded;
+  }
+  const baseWx = cx * CHUNK_SIZE_X;
+  const baseWz = cz * CHUNK_SIZE_Z;
+
+  const copy = new Uint8Array(padded);
+  for (let lz = -1; lz <= CHUNK_SIZE_Z; lz++) {
+    const wz = baseWz + lz;
+    if (wz < FACILITY_MASK_MIN_Z || wz > FACILITY_MASK_MAX_Z) continue;
+    for (let lx = -1; lx <= CHUNK_SIZE_X; lx++) {
+      const wx = baseWx + lx;
+      if (wx < FACILITY_MASK_MIN_X || wx > FACILITY_MASK_MAX_X) continue;
+      for (let y = 0; y < CHUNK_SIZE_Y; y++) {
+        copy[paddedBlockIndex(lx + 1, y, lz + 1)] = 0;
+      }
+    }
+  }
+  return copy;
 }
 
 export class ChunkStreamer {
@@ -28,6 +75,7 @@ export class ChunkStreamer {
   private seed: number;
   private readonly deltaProvider?: DeltaProvider;
   private readonly maxInFlight: number;
+  private readonly maskFacilityForRender: boolean;
 
   private readonly pendingKeys = new Set<string>();
   private spiralOffsets: Array<{ dx: number; dz: number; distSq: number }> = [];
@@ -42,6 +90,7 @@ export class ChunkStreamer {
     this.seed = (options.seed ?? DEFAULT_WORLD_SEED) | 0;
     this.deltaProvider = options.deltaProvider;
     this.maxInFlight = options.maxInFlight ?? 9;
+    this.maskFacilityForRender = options.maskFacilityForRender ?? false;
 
     this.buildSpiralOffsets();
   }
@@ -120,17 +169,21 @@ export class ChunkStreamer {
           if (res.voxels) {
             this.worldStore.setChunk(new VoxelChunk(cx, cz, res.voxels));
           }
-          this.meshManager.upsertChunkMesh({
-            chunkX: res.chunkX,
-            chunkZ: res.chunkZ,
-            positions: res.positions,
-            normals: res.normals,
-            uvs: res.uvs,
-            texLayers: res.texLayers,
-            colors: res.colors,
-            indices: res.indices,
-            vertexCount: res.vertexCount
-          });
+          if (this.maskFacilityForRender && overlapsFacility(res.chunkX, res.chunkZ)) {
+            this.remeshImmediate(res.chunkX, res.chunkZ);
+          } else {
+            this.meshManager.upsertChunkMesh({
+              chunkX: res.chunkX,
+              chunkZ: res.chunkZ,
+              positions: res.positions,
+              normals: res.normals,
+              uvs: res.uvs,
+              texLayers: res.texLayers,
+              colors: res.colors,
+              indices: res.indices,
+              vertexCount: res.vertexCount
+            });
+          }
         })
         .catch((err: unknown) => {
           this.pendingKeys.delete(key);
@@ -152,7 +205,8 @@ export class ChunkStreamer {
     if (!this.worldStore.hasChunk(cx, cz)) {
       return;
     }
-    const padded = this.worldStore.extractPaddedChunk(cx, cz);
+    const rawPadded = this.worldStore.extractPaddedChunk(cx, cz);
+    const padded = this.maskFacilityForRender ? maskFacilityInPadded(rawPadded, cx, cz) : rawPadded;
     const mesh = greedyMeshChunk(padded);
     this.meshManager.upsertChunkMesh({
       chunkX: cx,

@@ -14,6 +14,8 @@ export interface InputSnapshot {
   readonly pitch: number;
   readonly selectedSlot: number;
   readonly selectedBlockId: BlockId;
+  readonly pointerX: number | null;
+  readonly pointerY: number | null;
 }
 
 export class InputManager {
@@ -22,7 +24,10 @@ export class InputManager {
   private pitch = 0;
   private selectedSlot = 0;
   private pointerLocked = false;
+  private activeSession = false;
   private jumpBufferRemaining = 0;
+  private pointerX: number | null = null;
+  private pointerY: number | null = null;
   private readonly sensitivity: number;
 
   private element: HTMLElement | null = null;
@@ -31,21 +36,34 @@ export class InputManager {
   private onPrimaryActionCallback?: () => void;
   private onSecondaryActionCallback?: () => void;
   private onInspectCallback?: () => void;
+  private onRotateCameraCallback?: (step: 1 | -1) => void;
+  private onZoomCallback?: (deltaY: number) => void;
+  private onPauseToggleCallback?: () => void;
 
   private readonly boundKeyDown = (e: KeyboardEvent): void => this.handleKeyDown(e.code, e.repeat);
   private readonly boundKeyUp = (e: KeyboardEvent): void => this.handleKeyUp(e.code);
   private readonly boundMouseMove = (e: MouseEvent): void => {
+    this.pointerX = e.clientX;
+    this.pointerY = e.clientY;
     if (this.pointerLocked) {
       this.handleMouseMove(e.movementX, e.movementY);
     }
   };
   private readonly boundWheel = (e: WheelEvent): void => {
-    if (this.pointerLocked) {
+    if (this.activeSession) {
+      this.onZoomCallback?.(e.deltaY);
+    } else if (this.pointerLocked) {
       this.handleWheel(e.deltaY);
     }
   };
   private readonly boundMouseDown = (e: MouseEvent): void => {
-    if (!this.pointerLocked) {
+    const target = e.target;
+    if (this.element && target !== this.element) {
+      return;
+    }
+    this.pointerX = e.clientX;
+    this.pointerY = e.clientY;
+    if (!this.activeSession && !this.pointerLocked) {
       return;
     }
     if (e.button === 0) {
@@ -77,6 +95,9 @@ export class InputManager {
       onPrimaryAction?: () => void;
       onSecondaryAction?: () => void;
       onInspect?: () => void;
+      onRotateCamera?: (step: 1 | -1) => void;
+      onZoom?: (deltaY: number) => void;
+      onPauseToggle?: () => void;
     }
   ): void {
     this.element = element;
@@ -85,6 +106,9 @@ export class InputManager {
     this.onPrimaryActionCallback = callbacks?.onPrimaryAction;
     this.onSecondaryActionCallback = callbacks?.onSecondaryAction;
     this.onInspectCallback = callbacks?.onInspect;
+    this.onRotateCameraCallback = callbacks?.onRotateCamera;
+    this.onZoomCallback = callbacks?.onZoom;
+    this.onPauseToggleCallback = callbacks?.onPauseToggle;
 
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
@@ -109,20 +133,21 @@ export class InputManager {
     this.clearKeys();
   }
 
+  setSessionActive(active: boolean): void {
+    this.activeSession = active;
+    if (!active) {
+      this.clearKeys();
+    }
+    this.onPointerLockChangeCallback?.(active);
+  }
+
+  isSessionActive(): boolean {
+    return this.activeSession;
+  }
+
   requestPointerLock(): void {
-    if (!this.element || typeof this.element.requestPointerLock !== 'function') {
-      return;
-    }
-    try {
-      const maybePromise = this.element.requestPointerLock() as unknown as Promise<void> | undefined;
-      if (maybePromise && typeof maybePromise.catch === 'function') {
-        maybePromise.catch(() => {
-          // Pointer lock may be unavailable in embedded webviews; fail silently without unhandled rejection.
-        });
-      }
-    } catch {
-      // Ignore synchronous pointer lock errors in restricted contexts
-    }
+    // In 3/4 Diorama mode we activate free-cursor play without trapping pointer lock
+    this.setSessionActive(true);
   }
 
   isPointerLocked(): boolean {
@@ -138,13 +163,37 @@ export class InputManager {
   }
 
   handleKeyDown(code: string, repeat = false): void {
+    // Ignore typing inside input fields
+    if (
+      typeof document !== 'undefined' &&
+      document.activeElement instanceof HTMLElement &&
+      ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)
+    ) {
+      return;
+    }
+
     if (code === 'F3' && !repeat) {
       this.onDebugToggleCallback?.();
       return;
     }
 
+    if (code === 'Escape' && !repeat) {
+      this.onPauseToggleCallback?.();
+      return;
+    }
+
     if (code === 'KeyE' && !repeat) {
       this.onInspectCallback?.();
+      return;
+    }
+
+    if (code === 'KeyQ' && !repeat) {
+      this.onRotateCameraCallback?.(-1);
+      return;
+    }
+
+    if (code === 'KeyR' && !repeat) {
+      this.onRotateCameraCallback?.(1);
       return;
     }
 
@@ -220,8 +269,12 @@ export class InputManager {
   }
 
   getSnapshot(): InputSnapshot {
-    const forward = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
-    const strafe = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
+    const forward =
+      (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
+      (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+    const strafe =
+      (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
+      (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
     const selectedBlockId = HOTBAR_BLOCK_IDS[this.selectedSlot] ?? HOTBAR_BLOCK_IDS[0]!;
 
     return {
@@ -229,11 +282,13 @@ export class InputManager {
       strafe,
       jumpPressed: this.keys.has('Space'),
       jumpBuffered: this.jumpBufferRemaining > 0,
-      sprint: this.keys.has('ShiftLeft'),
+      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
       yaw: this.yaw,
       pitch: this.pitch,
       selectedSlot: this.selectedSlot,
-      selectedBlockId
+      selectedBlockId,
+      pointerX: this.pointerX,
+      pointerY: this.pointerY
     };
   }
 }

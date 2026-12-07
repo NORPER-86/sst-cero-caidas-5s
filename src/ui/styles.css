@@ -21,12 +21,7 @@
 }
 
 .hud-crosshair {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 18px;
-  height: 18px;
-  transform: translate(-50%, -50%);
+  display: none;
 }
 
 .hud-crosshair::before,
@@ -236,9 +231,9 @@
 }
 
 .hud-slot-swatch {
-  width: 38px;
+  width: 42px;
   height: 28px;
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 700;
   color: #0f172a;
   display: flex;
@@ -272,6 +267,16 @@
   pointer-events: auto;
 }
 
+.sst-stats-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .sst-health-box {
   min-width: 175px;
   display: flex;
@@ -279,6 +284,7 @@
   gap: 5px;
   font-size: 13px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .sst-health-track {
@@ -293,15 +299,6 @@
   height: 100%;
   background: #22c55e;
   transition: width 160ms ease, background 160ms ease;
-}
-
-.sst-stats-box {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-  font-size: 13px;
-  font-weight: 600;
 }
 
 .sst-mission-box {
@@ -324,6 +321,11 @@
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+}
+
+.sst-rotate-btn {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.45);
 }
 
 .sst-join-grid {
@@ -417,10 +419,17 @@
   right: 16px;
   bottom: 96px;
   display: grid;
-  grid-template-columns: repeat(2, 84px);
+  grid-template-columns: repeat(2, 86px);
   gap: 10px;
   pointer-events: auto;
   z-index: 26;
+}
+
+.touch-btn-rotate {
+  grid-column: 1 / -1;
+  min-height: 46px;
+  background: rgba(14, 165, 233, 0.28);
+  border-color: rgba(56, 189, 248, 0.6);
 }
 
 .touch-btn {
@@ -455,15 +464,17 @@
 /* Overlays, Modals & Admin Panel */
 .sst-toast {
   position: fixed;
-  top: 94px;
+  top: 72px;
   left: 50%;
   transform: translateX(-50%);
+  max-width: min(460px, 90vw);
+  text-align: center;
   padding: 10px 18px;
   border-radius: 10px;
   font-size: 14px;
   font-weight: 700;
   z-index: 40;
-  background: rgba(15, 23, 42, 0.92);
+  background: rgba(15, 23, 42, 0.94);
   border: 1px solid var(--hud-border);
   color: #f8fafc;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
@@ -483,9 +494,10 @@
 .sst-inspect-card {
   position: fixed;
   left: 16px;
-  bottom: 96px;
-  max-width: 340px;
-  background: rgba(12, 16, 23, 0.92);
+  bottom: 118px;
+  max-width: 310px;
+  background: rgba(12, 16, 23, 0.94);
+  color: #f8fafc;
   border: 1px solid #38bdf8;
   border-radius: 10px;
   padding: 12px 14px;
@@ -513,9 +525,10 @@
 .sst-radio-banner {
   position: fixed;
   right: 16px;
-  top: 94px;
+  top: 128px;
   max-width: 360px;
-  background: rgba(15, 23, 42, 0.94);
+  background: rgba(15, 23, 42, 0.95);
+  color: #f8fafc;
   border: 2px solid #f59e0b;
   border-radius: 12px;
   padding: 12px 14px;
@@ -697,4 +710,25 @@
   background: var(--hud-accent);
   color: #0f172a;
   font-weight: 800;
+}
+
+@media (max-width: 768px) {
+  .sst-toast {
+    top: 128px;
+    font-size: 12.5px;
+    padding: 8px 14px;
+  }
+
+  .sst-radio-banner {
+    top: 158px;
+    right: 10px;
+    left: 10px;
+    max-width: none;
+  }
+
+  .sst-inspect-card {
+    bottom: 126px;
+    left: 10px;
+    max-width: calc(100vw - 20px);
+  }
 }

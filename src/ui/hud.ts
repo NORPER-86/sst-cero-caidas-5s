@@ -17,6 +17,7 @@ export interface HudCallbacks {
   onSlotClick?: (slotIndex: number) => void;
   onOpenAdmin?: () => void;
   onFinishTurn?: () => void;
+  onRotateView?: () => void;
 }
 
 export interface SstHudState {
@@ -93,7 +94,16 @@ export class HudOverlay {
       e.stopPropagation();
       callbacks.onFinishTurn?.();
     });
-    statsBox.append(this.scoreTextEl, this.zoneTextEl, this.daysTextEl, finishBtn);
+    const rotateBtn = document.createElement('button');
+    rotateBtn.type = 'button';
+    rotateBtn.className = 'sst-mini-btn sst-rotate-btn';
+    rotateBtn.textContent = 'Rotar 90°';
+    rotateBtn.title = 'Rotar cámara (Q / R)';
+    rotateBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onRotateView?.();
+    });
+    statsBox.append(this.scoreTextEl, this.zoneTextEl, this.daysTextEl, rotateBtn, finishBtn);
 
     const missionBox = document.createElement('div');
     missionBox.className = 'sst-mission-box';
@@ -192,8 +202,8 @@ export class HudOverlay {
     const controls = document.createElement('ul');
     controls.className = 'hud-controls-list';
     controls.innerHTML = [
-      '<li><strong>PC:</strong> WASD mover · Shift correr · Espacio saltar · <strong>E</strong> inspeccionar · <strong>Clic Izq</strong> usar herramienta</li>',
-      '<li><strong>Celular:</strong> Palanca izquierda · Arrastre derecho cámara · Botones táctiles en pantalla</li>'
+      '<li><strong>PC:</strong> WASD / Flechas o clic en piso · <strong>Q/R</strong> rotar 90° · <strong>E</strong> o clic der. inspeccionar · <strong>Clic Izq</strong> usar herramienta</li>',
+      '<li><strong>Celular:</strong> Palanca izquierda o tocar el piso · Botones táctiles para inspeccionar, usar y rotar vista</li>'
     ].join('');
 
     const actions = document.createElement('div');

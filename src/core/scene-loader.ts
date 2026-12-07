@@ -150,6 +150,8 @@ export function buildCompanyFacility(
   // 1. Inducción (x: -10..-1, z: 0..16)
   buildPerimeterRoom(world, -10, 0, -1, 16, BlockId.Concrete, nightShift);
   carveDoorway(world, -7, 0, -4, 0); // Entrance from Patio
+  world.setWorldBlock(-9, FACILITY_FLOOR_Y + 1, 12, BlockId.Wood); // Reception desk
+  world.setWorldBlock(-9, FACILITY_FLOOR_Y + 1, 5, BlockId.Wood); // Waiting bench
 
   // 2. Bodega (x: 0..24, z: 0..16)
   buildPerimeterRoom(world, 0, 0, 24, 16, BlockId.Concrete, nightShift);
@@ -162,15 +164,19 @@ export function buildCompanyFacility(
   // Boxes obstructing aisle & emergency equipment
   world.setWorldBlock(10, FACILITY_FLOOR_Y + 1, 5, BlockId.CardboardBox);
   world.setWorldBlock(16, FACILITY_FLOOR_Y + 1, 8, BlockId.HazardCrate);
+  world.setWorldBlock(21, FACILITY_FLOOR_Y + 1, 1, BlockId.Stone); // Conveyor base along north wall
+  world.setWorldBlock(22, FACILITY_FLOOR_Y + 1, 1, BlockId.Stone);
   world.setWorldBlock(23, FACILITY_FLOOR_Y + 2, 14, BlockId.EmergencyExit);
   world.setWorldBlock(22, FACILITY_FLOOR_Y + 1, 14, BlockId.Extinguisher);
 
   // 3. Oficina (x: 0..20, z: 17..30)
   buildPerimeterRoom(world, 0, 17, 20, 30, BlockId.TileFloor, nightShift);
   carveDoorway(world, 9, 16, 12, 17); // Door Bodega <-> Oficina
-  // Office desks / cardboard archive boxes
+  // Office desks / coffee counter / cardboard archive boxes
   fillBox(world, 3, FACILITY_FLOOR_Y + 1, 20, 4, FACILITY_FLOOR_Y + 1, 20, BlockId.Wood);
   fillBox(world, 12, FACILITY_FLOOR_Y + 1, 24, 13, FACILITY_FLOOR_Y + 1, 24, BlockId.Wood);
+  fillBox(world, 8, FACILITY_FLOOR_Y + 1, 29, 9, FACILITY_FLOOR_Y + 1, 29, BlockId.Wood);
+  world.setWorldBlock(2, FACILITY_FLOOR_Y + 1, 29, BlockId.Shelf); // Bookcase
   world.setWorldBlock(11, FACILITY_FLOOR_Y + 1, 22, BlockId.CardboardBox);
   world.setWorldBlock(1, FACILITY_FLOOR_Y + 2, 28, BlockId.EmergencyExit);
 
@@ -178,8 +184,9 @@ export function buildCompanyFacility(
   buildPerimeterRoom(world, 21, 17, 38, 30, BlockId.Concrete, nightShift);
   carveDoorway(world, 20, 21, 21, 24); // Door Oficina <-> Taller
   carveDoorway(world, 22, 16, 23, 17); // Door Bodega <-> Taller
-  // Machinery, ToolBoard & 4 Recycling Bins (Res. 2184)
+  // Machinery, workbench, ToolBoard & 4 Recycling Bins (Res. 2184)
   fillBox(world, 25, FACILITY_FLOOR_Y + 1, 20, 27, FACILITY_FLOOR_Y + 2, 21, BlockId.Stone);
+  fillBox(world, 31, FACILITY_FLOOR_Y + 1, 18, 32, FACILITY_FLOOR_Y + 1, 18, BlockId.Stone);
   world.setWorldBlock(37, FACILITY_FLOOR_Y + 2, 23, BlockId.ToolBoard);
   world.setWorldBlock(36, FACILITY_FLOOR_Y + 1, 28, BlockId.BinWhite);
   world.setWorldBlock(35, FACILITY_FLOOR_Y + 1, 28, BlockId.BinBlack);

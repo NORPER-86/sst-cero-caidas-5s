@@ -7,12 +7,20 @@ import {
   updateChunkMaterialShadowMatrix
 } from './chunk-material';
 import { ChunkMeshManager } from './chunk-mesh-manager';
+import { LightingRig } from './lighting-rig';
 import { ShadowPass } from './shadow-pass';
 import { SkyDome } from './sky-dome';
 import { createVoxelTextureArray } from './texture-array';
 
 export const SKY_COLOR_HEX = 0x87ceeb;
 export const DEFAULT_RENDER_DISTANCE = 6;
+
+export interface VoxelRendererOptions {
+  readonly renderDistance?: number;
+  readonly shadowMapSize?: number;
+  readonly enablePostProcessing?: boolean;
+  readonly pixelRatioCap?: number;
+}
 
 export interface RenderStats {
   readonly webglVersion: 2 | 1 | 0;
@@ -31,29 +39,41 @@ export class VoxelRenderer {
   readonly meshManager: ChunkMeshManager;
   readonly skyDome: SkyDome;
   readonly shadowPass: ShadowPass;
+  readonly lightingRig: LightingRig;
   readonly webglVersion: 2 | 1 | 0;
   readonly rendererInfo: string;
 
+  private readonly shadowExcludedGroups: THREE.Object3D[] = [];
   private activeLightDirection: readonly [number, number, number] = [0.55, 0.78, 0.32];
+  private focusPosition: readonly [number, number, number] = [0, 10, 0];
   private contextLost = false;
   private readonly onResizeBound: () => void;
   private readonly onContextLostBound: (e: Event) => void;
   private readonly onContextRestoredBound: () => void;
 
-  constructor(canvas: HTMLCanvasElement, renderDistance = DEFAULT_RENDER_DISTANCE) {
+  constructor(canvas: HTMLCanvasElement, options: number | VoxelRendererOptions = DEFAULT_RENDER_DISTANCE) {
+    const opts: VoxelRendererOptions =
+      typeof options === 'number' ? { renderDistance: options } : options;
+    const renderDistance = opts.renderDistance ?? DEFAULT_RENDER_DISTANCE;
+    const shadowMapSize = opts.shadowMapSize ?? 1536;
+    const enablePostProcessing = opts.enablePostProcessing ?? true;
+    const pixelRatioCap = opts.pixelRatioCap ?? 2;
+
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: !enablePostProcessing,
       powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelRatioCap));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 0.92;
+    this.renderer.info.autoReset = false;
 
     const gl = this.renderer.getContext();
-    this.webglVersion = gl instanceof WebGL2RenderingContext ? 2 : gl instanceof WebGLRenderingContext ? 1 : 0;
+    this.webglVersion =
+      gl instanceof WebGL2RenderingContext ? 2 : gl instanceof WebGLRenderingContext ? 1 : 0;
 
     let gpuName = String(gl.getParameter(gl.RENDERER));
     const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
@@ -67,17 +87,17 @@ export class VoxelRenderer {
 
     const skyColor = new THREE.Color(SKY_COLOR_HEX);
     const fogFar = renderDistance * CHUNK_SIZE_X;
-    const fogNear = fogFar * 0.55;
+    const fogNear = fogFar * 0.78;
 
     this.scene = new THREE.Scene();
     this.scene.background = skyColor;
     this.scene.fog = new THREE.Fog(SKY_COLOR_HEX, fogNear, fogFar);
 
     this.camera = new THREE.PerspectiveCamera(
-      70,
+      42,
       Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight),
       0.1,
-      fogFar + 48
+      fogFar + 72
     );
     this.camera.rotation.order = 'YXZ';
 
@@ -93,7 +113,14 @@ export class VoxelRenderer {
     });
 
     this.meshManager = new ChunkMeshManager(this.scene, this.chunkMaterial);
-    this.skyDome = new SkyDome(this.scene, fogFar + 32);
+    this.skyDome = new SkyDome(this.scene, fogFar + 48);
+    this.lightingRig = new LightingRig({
+      renderer: this.renderer,
+      scene: this.scene,
+      camera: this.camera,
+      shadowMapSize,
+      enablePostProcessing
+    });
 
     this.onResizeBound = () => this.resize(window.innerWidth, window.innerHeight);
     window.addEventListener('resize', this.onResizeBound);
@@ -109,12 +136,21 @@ export class VoxelRenderer {
     canvas.addEventListener('webglcontextrestored', this.onContextRestoredBound, false);
   }
 
+  registerShadowPassExclude(obj: THREE.Object3D): void {
+    this.shadowExcludedGroups.push(obj);
+  }
+
+  setFocusPosition(x: number, y: number, z: number): void {
+    this.focusPosition = [x, y, z];
+  }
+
   resize(width: number, height: number): void {
     const safeW = Math.max(1, width);
     const safeH = Math.max(1, height);
     this.camera.aspect = safeW / safeH;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(safeW, safeH, false);
+    this.lightingRig.resize(safeW, safeH);
   }
 
   updateDayNight(state: DayNightState): void {
@@ -127,12 +163,20 @@ export class VoxelRenderer {
       this.scene.background.setRGB(state.fogColor[0], state.fogColor[1], state.fogColor[2]);
     }
     updateChunkMaterialLighting(this.chunkMaterial, state);
+    this.lightingRig.update(
+      state,
+      this.focusPosition[0],
+      this.focusPosition[1],
+      this.focusPosition[2]
+    );
   }
 
   render(): void {
     if (this.contextLost) {
       return;
     }
+
+    const prevVisibilities = this.shadowExcludedGroups.map((g) => g.visible);
     this.shadowPass.render(
       this.renderer,
       this.scene,
@@ -140,15 +184,24 @@ export class VoxelRenderer {
       this.activeLightDirection,
       (cx, cz, radius) => {
         this.skyDome.mesh.visible = false;
+        for (const g of this.shadowExcludedGroups) {
+          g.visible = false;
+        }
         this.meshManager.setShadowCullBounds(cx, cz, radius);
       },
       () => {
         this.meshManager.restoreAllVisibility();
+        for (let i = 0; i < this.shadowExcludedGroups.length; i++) {
+          this.shadowExcludedGroups[i]!.visible = prevVisibilities[i] ?? true;
+        }
         this.skyDome.mesh.visible = true;
       }
     );
     updateChunkMaterialShadowMatrix(this.chunkMaterial, this.shadowPass.shadowMatrix);
-    this.renderer.render(this.scene, this.camera);
+
+    // Measure exact draw calls and triangles of the main render + postprocess pass
+    this.renderer.info.reset();
+    this.lightingRig.render();
   }
 
   getStats(): RenderStats {
@@ -165,6 +218,7 @@ export class VoxelRenderer {
     window.removeEventListener('resize', this.onResizeBound);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredBound);
+    this.lightingRig.dispose();
     this.meshManager.disposeAll();
     this.skyDome.dispose();
     this.shadowPass.dispose();

@@ -1,7 +1,6 @@
 import {
   FIXED_DT,
   MAX_FRAME_DT,
-  PLAYER_EYE_HEIGHT,
   createPlayerState,
   stepPlayerPhysics
 } from './core/aabb-physics';
@@ -13,12 +12,12 @@ import {
   evaluateDayNightCycle,
   normalizeTimeOfDay
 } from './core/day-night';
-import { getCameraForwardVector, raycastVoxelDDA, type VoxelRaycastHit } from './core/dda-raycast';
-import { FLOOR_LAYER_META, FloorLayerStore } from './core/floor-layers';
+import { FLOOR_LAYER_META, FloorLayerStore, type FloorLayerEntry } from './core/floor-layers';
 import { mergeInputIntents } from './core/input/intent';
 import { evaluateUnlockedMedals } from './core/medals/medals';
 import { SST_MISSIONS, getShuffledChallenge } from './core/missions/mission-engine';
-import { createDefaultNpcs, stepNpcs } from './core/npc/npc-system';
+import { createDefaultNpcs, stepNpcs, validateNpcWaypoints } from './core/npc/npc-system';
+import { isWalkableCell } from './core/npc/pathfinding';
 import { evaluateSurfaceTraction } from './core/physics/traction';
 import {
   applyPlayerFall,
@@ -48,15 +47,19 @@ import { WorldDeltaStore, WorldStorage } from './game/world-storage';
 import { detectDeviceProfile } from './input/device-profile';
 import { TouchControls } from './input/touch-controls';
 import { BlockHighlight } from './renderer/block-highlight';
+import { DioramaCameraController } from './renderer/diorama-camera';
+import { FacilityRenderer } from './renderer/facility-renderer';
 import { FloorLayerRenderer } from './renderer/floor-layer-mesh';
+import { ModelCache } from './renderer/model-cache';
 import { NpcRenderer } from './renderer/npc-renderer';
-import { DEFAULT_RENDER_DISTANCE, VoxelRenderer } from './renderer/voxel-renderer';
+import { PlayerRenderer } from './renderer/player-renderer';
+import { VoxelRenderer } from './renderer/voxel-renderer';
 import { HudOverlay, type JoinFormValues } from './ui/hud';
 import { SstOverlays } from './ui/sst-overlays';
 import { WorkerPool } from './workers/worker-pool';
 
 export const ENGINE_VERSION = '0.1.0';
-export const SST_GAME_VERSION = '0.3.0-sst';
+export const SST_GAME_VERSION = '0.4.0-two-point';
 
 export interface VoxelTelemetry {
   ready: boolean;
@@ -88,6 +91,7 @@ export interface VoxelTestApi {
   };
   inspectCurrent: () => void;
   useToolCurrent: () => void;
+  rotateCamera90: (step?: 1 | -1) => void;
 }
 
 declare global {
@@ -104,6 +108,31 @@ const ZONE_NAMES: Record<FacilityZone, string> = {
   oficina: 'Oficina Administrativa',
   taller: 'Taller de Producción'
 };
+
+interface CellTarget {
+  readonly wx: number;
+  readonly wy: number;
+  readonly wz: number;
+  readonly id: BlockId;
+}
+
+function findNearestFloorEntry(
+  store: FloorLayerStore,
+  px: number,
+  pz: number,
+  maxDist: number
+): FloorLayerEntry | undefined {
+  let best: FloorLayerEntry | undefined;
+  let bestDist = maxDist;
+  for (const entry of store.values()) {
+    const d = Math.hypot(entry.wx + 0.5 - px, entry.wz + 0.5 - pz);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = entry;
+    }
+  }
+  return best;
+}
 
 async function bootstrapEngine(): Promise<void> {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
@@ -128,20 +157,31 @@ async function bootstrapEngine(): Promise<void> {
     ? WorldDeltaStore.deserialize(persisted)
     : new WorldDeltaStore(DEFAULT_WORLD_SEED);
 
-  const renderDistance = deviceProfile.isTouchDevice
-    ? deviceProfile.renderDistance
-    : DEFAULT_RENDER_DISTANCE;
+  const voxelRenderer = new VoxelRenderer(canvas, {
+    renderDistance: deviceProfile.renderDistance,
+    shadowMapSize: deviceProfile.shadowMapSize,
+    enablePostProcessing: deviceProfile.tier === 'desktop',
+    pixelRatioCap: deviceProfile.pixelRatioCap
+  });
 
-  const voxelRenderer = new VoxelRenderer(canvas, renderDistance);
+  const modelCache = new ModelCache();
+  const facilityRenderer = new FacilityRenderer(voxelRenderer.scene, modelCache);
   const blockHighlight = new BlockHighlight(voxelRenderer.scene);
-  const floorRenderer = new FloorLayerRenderer(voxelRenderer.scene);
-  const npcRenderer = new NpcRenderer(voxelRenderer.scene);
+  const floorRenderer = new FloorLayerRenderer(voxelRenderer.scene, modelCache);
+  const npcRenderer = new NpcRenderer(voxelRenderer.scene, modelCache);
+  const playerRenderer = new PlayerRenderer(voxelRenderer.scene, modelCache);
+  const dioramaCam = new DioramaCameraController(voxelRenderer.camera, FACILITY_FLOOR_Y + 1);
+
+  voxelRenderer.registerShadowPassExclude(facilityRenderer.group);
+  voxelRenderer.registerShadowPassExclude(npcRenderer.group);
+  voxelRenderer.registerShadowPassExclude(playerRenderer.group);
+  voxelRenderer.registerShadowPassExclude(floorRenderer.group);
+
   const worldStore = new WorldStore();
   const floorStore = new FloorLayerStore();
   const workerPool = new WorkerPool();
   const soundEngine = new SoundEngine();
   const inputManager = new InputManager();
-  inputManager.setOrientation(Math.PI, 0);
   const tournamentClient = new TournamentClient();
   const overlays = new SstOverlays();
 
@@ -149,9 +189,10 @@ async function bootstrapEngine(): Promise<void> {
     worldStore,
     meshManager: voxelRenderer.meshManager,
     workerPool,
-    renderDistance,
+    renderDistance: deviceProfile.renderDistance,
     seed: deltaStore.getSeed(),
-    deltaProvider: (cx, cz) => deltaStore.getChunkDeltas(cx, cz)
+    deltaProvider: (cx, cz) => deltaStore.getChunkDeltas(cx, cz),
+    maskFacilityForRender: true
   });
 
   const playerState = createPlayerState(
@@ -159,10 +200,12 @@ async function bootstrapEngine(): Promise<void> {
     FACILITY_SPAWN_POS[1],
     FACILITY_SPAWN_POS[2]
   );
+  dioramaCam.snapTo(playerState.x, playerState.y, playerState.z);
 
   let facilityBuilt = false;
   let nightShift = false;
-  let currentHit: VoxelRaycastHit | null = null;
+  let hoveredCell: CellTarget | null = null;
+  let walkTarget: { x: number; z: number } | null = null;
   let lastSavedPos: [number, number, number] = [...FACILITY_SPAWN_POS];
   let timeOfDay = DEFAULT_START_TIME_OF_DAY;
 
@@ -184,9 +227,8 @@ async function bootstrapEngine(): Promise<void> {
   let radioTriggered = false;
   let radioActive = false;
   let fallStunSec = 0;
-  let slipCooldownSec = 0;
-  let fallTiltRad = 0;
   let currentMissionIdx = 0;
+  let slipCooldownSec = 0;
 
   const remeshAffected = (affected: ReadonlyArray<{ cx: number; cz: number }>): void => {
     for (const { cx, cz } of affected) {
@@ -203,12 +245,12 @@ async function bootstrapEngine(): Promise<void> {
     deltaStore.setPlayerPos(playerState.x, playerState.y, playerState.z);
     storage.scheduleSave(deltaStore.serialize());
     remeshAffected(res.affectedChunks);
+    facilityRenderer.syncDestructibleProps(worldStore);
     return true;
   };
 
   const ensureFacilityStamped = (): void => {
     if (facilityBuilt) return;
-    // Wait until central chunks (-1..2, -1..2) exist in worldStore
     for (let cz = -1; cz <= 2; cz++) {
       for (let cx = -1; cx <= 2; cx++) {
         if (!worldStore.hasChunk(cx, cz)) {
@@ -217,7 +259,8 @@ async function bootstrapEngine(): Promise<void> {
       }
     }
     buildCompanyFacility(worldStore, floorStore, deltaStore.getSeed(), nightShift);
-    // Re-apply persisted player edits on top of the facility
+    validateNpcWaypoints(worldStore, npcs);
+
     for (let cz = -1; cz <= 2; cz++) {
       for (let cx = -1; cx <= 2; cx++) {
         const deltas = deltaStore.getChunkDeltas(cx, cz);
@@ -232,17 +275,41 @@ async function bootstrapEngine(): Promise<void> {
         chunkStreamer.remeshImmediate(cx, cz);
       }
     }
+
     floorRenderer.sync(floorStore);
+    voxelRenderer.lightingRig.setNightShift(nightShift);
+    void facilityRenderer.build(worldStore, nightShift);
     facilityBuilt = true;
+  };
+
+  const resolveInteractionCell = (): CellTarget => {
+    if (hoveredCell) {
+      const dist = Math.hypot(hoveredCell.wx + 0.5 - playerState.x, hoveredCell.wz + 0.5 - playerState.z);
+      if (dist <= 3.6) {
+        return hoveredCell;
+      }
+    }
+    const nearEntry =
+      floorStore.getAtFootPosition(playerState.x, playerState.y, playerState.z) ??
+      findNearestFloorEntry(floorStore, playerState.x, playerState.z, 2.5);
+    if (nearEntry) {
+      const id = worldStore.getWorldBlock(nearEntry.wx, FACILITY_FLOOR_Y + 1, nearEntry.wz) as BlockId;
+      return { wx: nearEntry.wx, wy: FACILITY_FLOOR_Y, wz: nearEntry.wz, id };
+    }
+    const [fwdX, fwdZ] = dioramaCam.getViewForwardXZ();
+    const wx = Math.floor(playerState.x + fwdX * 0.9);
+    const wz = Math.floor(playerState.z + fwdZ * 0.9);
+    const id = worldStore.getWorldBlock(wx, FACILITY_FLOOR_Y + 1, wz) as BlockId;
+    return { wx, wy: FACILITY_FLOOR_Y, wz, id };
   };
 
   const handleInspect = (): void => {
     if (overlays.hasOpenModal()) return;
-    const footEntry = floorStore.getAtFootPosition(playerState.x, playerState.y, playerState.z);
-    const hitFloorEntry = currentHit
-      ? floorStore.getAt(currentHit.x, FACILITY_FLOOR_Y, currentHit.z)
-      : undefined;
-    const entry = hitFloorEntry ?? footEntry;
+    const cell = resolveInteractionCell();
+    const entry =
+      floorStore.getAt(cell.wx, FACILITY_FLOOR_Y, cell.wz) ??
+      floorStore.getAtFootPosition(playerState.x, playerState.y, playerState.z) ??
+      findNearestFloorEntry(floorStore, playerState.x, playerState.z, 2.5);
 
     if (entry) {
       const meta = FLOOR_LAYER_META[entry.kind];
@@ -264,35 +331,28 @@ async function bootstrapEngine(): Promise<void> {
       return;
     }
 
-    if (currentHit) {
-      const meta = getBlockMeta(currentHit.id);
-      overlays.showInspectionCard(
-        meta.name,
-        'IV',
-        'Elemento de estructura o almacenamiento de la instalación.',
-        'Verifica orden y limpieza alrededor.'
-      );
-    }
+    const blockId = worldStore.getWorldBlock(cell.wx, FACILITY_FLOOR_Y + 1, cell.wz);
+    const meta = getBlockMeta(blockId !== BlockId.Air ? blockId : worldStore.getWorldBlock(cell.wx, FACILITY_FLOOR_Y, cell.wz));
+    overlays.showInspectionCard(
+      meta.name,
+      'IV',
+      'Elemento de estructura o almacenamiento de la instalación.',
+      'Verifica orden y limpieza alrededor.'
+    );
   };
 
-  const handleUseTool = (): void => {
-    if (overlays.hasOpenModal() || fallStunSec > 0) return;
-
+  const applyToolAtCell = (tx: number, tz: number): void => {
     const snap = inputManager.getSnapshot();
     const tool = SST_TOOLS[snap.selectedSlot] ?? SST_TOOLS[0]!;
-
-    // Determine target floor cell (either targeted block or under/in front of player)
-    const tx = currentHit ? currentHit.x : Math.floor(playerState.x);
-    const tz = currentHit ? currentHit.z : Math.floor(playerState.z);
     const zone = getZoneAtPosition(tx, tz);
+    const frontBlockId = worldStore.getWorldBlock(tx, FACILITY_FLOOR_Y + 1, tz);
 
-    // If player has Hand tool and targets a CardboardBox or HazardCrate, remove obstacle (+100)
     if (
       tool.id === 'hand' &&
-      currentHit &&
-      (currentHit.id === BlockId.CardboardBox || currentHit.id === BlockId.HazardCrate)
+      (frontBlockId === BlockId.CardboardBox || frontBlockId === BlockId.HazardCrate)
     ) {
-      if (applyWorldEdit(currentHit.x, currentHit.y, currentHit.z, BlockId.Air)) {
+      if (applyWorldEdit(tx, FACILITY_FLOOR_Y + 1, tz, BlockId.Air)) {
+        playerRenderer.triggerToolUse();
         const gained = applyScoreDelta(vitals, 100);
         controlsApplied += 1;
         soundEngine.playSuccess();
@@ -309,8 +369,12 @@ async function bootstrapEngine(): Promise<void> {
       return;
     }
 
-    // If ReportTablet targets a burnt luminaire
-    if (tool.id === 'report_tablet' && currentHit && currentHit.id === BlockId.LuminaireOff) {
+    const upperBlockId = worldStore.getWorldBlock(tx, FACILITY_FLOOR_Y + 2, tz);
+    if (
+      tool.id === 'report_tablet' &&
+      (frontBlockId === BlockId.LuminaireOff || upperBlockId === BlockId.LuminaireOff)
+    ) {
+      playerRenderer.triggerToolUse();
       const gained = applyScoreDelta(vitals, 40);
       reportsCount += 1;
       soundEngine.playSuccess();
@@ -320,8 +384,8 @@ async function bootstrapEngine(): Promise<void> {
 
     const result = applySstToolOnFloor(tool.id, floorStore, tx, FACILITY_FLOOR_Y, tz, zone);
     floorRenderer.sync(floorStore);
-
     if (result.applied) {
+      playerRenderer.triggerToolUse();
       const delta = applyScoreDelta(vitals, result.pointsDelta);
       if (result.pointsDelta > 0) {
         controlsApplied += 1;
@@ -333,11 +397,7 @@ async function bootstrapEngine(): Promise<void> {
       else if (result.sound === 'warning') soundEngine.playWarning();
       else soundEngine.playPlace();
 
-      overlays.showToast(
-        result.message,
-        result.pointsDelta > 0 ? 'success' : 'warning'
-      );
-
+      overlays.showToast(result.message, result.pointsDelta > 0 ? 'success' : 'warning');
       tournamentClient.emitEvent({
         type: 'hazard_controlled',
         zone,
@@ -352,10 +412,43 @@ async function bootstrapEngine(): Promise<void> {
     }
   };
 
-  const finishTurn = (): void => {
-    if (document.pointerLockElement) {
-      document.exitPointerLock?.();
+  const handleUseTool = (): void => {
+    if (overlays.hasOpenModal() || fallStunSec > 0) return;
+    const cell = resolveInteractionCell();
+    applyToolAtCell(cell.wx, cell.wz);
+  };
+
+  const handlePrimaryPointer = (clientX: number | null, clientY: number | null): void => {
+    if (overlays.hasOpenModal() || fallStunSec > 0) return;
+    if (clientX === null || clientY === null) {
+      handleUseTool();
+      return;
     }
+    const picked = dioramaCam.pickFloorCell(clientX, clientY, window.innerWidth, window.innerHeight);
+    if (!picked) {
+      handleUseTool();
+      return;
+    }
+
+    const dist = Math.hypot(picked.wx + 0.5 - playerState.x, picked.wz + 0.5 - playerState.z);
+    const hasHazard = Boolean(floorStore.getAt(picked.wx, FACILITY_FLOOR_Y, picked.wz));
+    const frontId = worldStore.getWorldBlock(picked.wx, FACILITY_FLOOR_Y + 1, picked.wz);
+    const isDestructibleObstacle =
+      frontId === BlockId.CardboardBox || frontId === BlockId.HazardCrate;
+
+    if ((hasHazard || isDestructibleObstacle) && dist <= 3.6) {
+      applyToolAtCell(picked.wx, picked.wz);
+      return;
+    }
+
+    if (isWalkableCell(worldStore, picked.wx, picked.wz, FACILITY_FLOOR_Y)) {
+      walkTarget = { x: picked.wx + 0.5, z: picked.wz + 0.5 };
+    } else if (dist <= 3.6) {
+      applyToolAtCell(picked.wx, picked.wz);
+    }
+  };
+
+  const finishTurn = (): void => {
     const medals = evaluateUnlockedMedals({
       vitals,
       inspectedCount,
@@ -389,10 +482,13 @@ async function bootstrapEngine(): Promise<void> {
       medals,
       () => resetTurn(deltaStore.getSeed())
     );
+    inputManager.setSessionActive(false);
+    hud.setPointerLocked(true);
   };
 
   const resetTurn = (newSeed: number): void => {
     facilityBuilt = false;
+    walkTarget = null;
     vitals = createInitialVitals();
     replayBuffer.clear();
     npcs = createDefaultNpcs();
@@ -414,6 +510,7 @@ async function bootstrapEngine(): Promise<void> {
     playerState.vx = 0;
     playerState.vy = 0;
     playerState.vz = 0;
+    dioramaCam.snapTo(playerState.x, playerState.y, playerState.z);
     deltaStore.clearAll(newSeed, [...FACILITY_SPAWN_POS]);
     storage.scheduleSave(deltaStore.serialize());
     chunkStreamer.resetWorld(newSeed);
@@ -423,15 +520,15 @@ async function bootstrapEngine(): Promise<void> {
     onJump: () => inputManager.triggerJumpBuffer(),
     onInspect: handleInspect,
     onUseTool: handleUseTool,
+    onRotateCamera: () => dioramaCam.rotate90(1),
+    onFloorTap: (cx, cy) => handlePrimaryPointer(cx, cy),
     onAudioUnlock: () => soundEngine.unlock()
   });
   if (deviceProfile.isTouchDevice) {
     touchControls.setVisible(true);
   }
 
-  const adminModal = new AdminPanelModal(tournamentClient, () => {
-    // Return cleanly to start overlay
-  });
+  const adminModal = new AdminPanelModal(tournamentClient, () => {});
 
   const hud = new HudOverlay(
     {
@@ -455,6 +552,7 @@ async function bootstrapEngine(): Promise<void> {
           }
           if (res.tournament) {
             nightShift = res.tournament.nightShift;
+            voxelRenderer.lightingRig.setNightShift(nightShift);
             if (nightShift) timeOfDay = 0.02;
           }
           overlays.showToast(`Conectado al torneo ${form.tournamentCode}`, 'success');
@@ -465,18 +563,18 @@ async function bootstrapEngine(): Promise<void> {
           hud.setPointerLocked(true);
         } else {
           touchControls.setVisible(false);
-          inputManager.requestPointerLock();
+          inputManager.setSessionActive(true);
         }
       },
       onResetWorld: (newSeed: number) => resetTurn(newSeed),
       onSlotClick: (slotIndex: number) => inputManager.setSelectedSlot(slotIndex),
       onOpenAdmin: () => void adminModal.show(),
-      onFinishTurn: finishTurn
+      onFinishTurn: finishTurn,
+      onRotateView: () => dioramaCam.rotate90(1)
     },
     deltaStore.getSeed()
   );
 
-  // Open admin panel directly if ?admin=1
   if (window.location.search.includes('admin=1')) {
     void adminModal.show();
   }
@@ -514,26 +612,34 @@ async function bootstrapEngine(): Promise<void> {
       touchVisible: touchControls.isVisible()
     }),
     inspectCurrent: handleInspect,
-    useToolCurrent: handleUseTool
+    useToolCurrent: handleUseTool,
+    rotateCamera90: (step = 1) => dioramaCam.rotate90(step)
   };
 
-  canvas.addEventListener('click', () => {
-    soundEngine.unlock();
-    if (!touchControls.isVisible() && !inputManager.isPointerLocked() && !overlays.hasOpenModal()) {
-      inputManager.requestPointerLock();
-    }
-  });
-
   inputManager.attach(canvas, {
-    onPointerLockChange: (locked) => {
+    onPointerLockChange: (active) => {
       if (!touchControls.isVisible()) {
-        hud.setPointerLocked(locked);
+        hud.setPointerLocked(active || overlays.hasOpenModal());
       }
     },
     onDebugToggle: () => hud.toggleDebug(),
-    onPrimaryAction: handleUseTool,
-    onSecondaryAction: handleInspect,
-    onInspect: handleInspect
+    onPrimaryAction: () => {
+      soundEngine.unlock();
+      const s = inputManager.getSnapshot();
+      handlePrimaryPointer(s.pointerX, s.pointerY);
+    },
+    onSecondaryAction: () => {
+      soundEngine.unlock();
+      handleInspect();
+    },
+    onInspect: handleInspect,
+    onRotateCamera: (step) => dioramaCam.rotate90(step),
+    onZoom: (deltaY) => dioramaCam.zoomBy(deltaY),
+    onPauseToggle: () => {
+      if (!overlays.hasOpenModal() && !touchControls.isVisible()) {
+        inputManager.setSessionActive(!inputManager.isSessionActive());
+      }
+    }
   });
 
   let lastTime = performance.now();
@@ -568,9 +674,7 @@ async function bootstrapEngine(): Promise<void> {
     ensureFacilityStamped();
 
     const touchSnap = touchControls.consumeSnapshot();
-    if (touchSnap.lookDeltaYaw !== 0 || touchSnap.lookDeltaPitch !== 0) {
-      inputManager.applyLookDelta(touchSnap.lookDeltaYaw, touchSnap.lookDeltaPitch);
-    }
+    const camYaw = dioramaCam.getMovementYaw();
 
     if (
       facilityBuilt &&
@@ -579,19 +683,45 @@ async function bootstrapEngine(): Promise<void> {
     ) {
       if (fallStunSec > 0) {
         fallStunSec = Math.max(0, fallStunSec - rawDtSec);
-        fallTiltRad = fallStunSec > 0 ? 0.45 : 0;
+        walkTarget = null;
       } else {
-        fallTiltRad = 0;
         const clampedDt = Math.min(rawDtSec, MAX_FRAME_DT);
         accumulator += clampedDt;
         inputManager.tickTimers(clampedDt);
 
         while (accumulator >= FIXED_DT) {
           const desktopSnap = inputManager.getSnapshot();
+          const hasManualMove =
+            desktopSnap.forward !== 0 ||
+            desktopSnap.strafe !== 0 ||
+            touchSnap.vector.magnitude > 0.05;
+
+          if (hasManualMove) {
+            walkTarget = null;
+          }
+
+          let autoForward = 0;
+          let autoStrafe = 0;
+          if (!hasManualMove && walkTarget) {
+            const dx = walkTarget.x - playerState.x;
+            const dz = walkTarget.z - playerState.z;
+            const d = Math.hypot(dx, dz);
+            if (d < 0.35) {
+              walkTarget = null;
+            } else {
+              const sinYaw = Math.sin(camYaw);
+              const cosYaw = Math.cos(camYaw);
+              const nx = dx / d;
+              const nz = dz / d;
+              autoForward = nx * -sinYaw + nz * -cosYaw;
+              autoStrafe = nx * cosYaw + nz * -sinYaw;
+            }
+          }
+
           const merged = mergeInputIntents(
             {
-              forward: desktopSnap.forward,
-              strafe: desktopSnap.strafe,
+              forward: desktopSnap.forward !== 0 ? desktopSnap.forward : autoForward,
+              strafe: desktopSnap.strafe !== 0 ? desktopSnap.strafe : autoStrafe,
               jumpPressed: desktopSnap.jumpPressed,
               jumpBuffered: desktopSnap.jumpBuffered,
               sprint: desktopSnap.sprint
@@ -609,7 +739,7 @@ async function bootstrapEngine(): Promise<void> {
             {
               forward: merged.forward,
               strafe: merged.strafe,
-              yaw: desktopSnap.yaw,
+              yaw: camYaw,
               jump: merged.jumpPressed || merged.jumpBuffered,
               sprint: merged.sprint
             },
@@ -630,11 +760,10 @@ async function bootstrapEngine(): Promise<void> {
             x: playerState.x,
             y: playerState.y,
             z: playerState.z,
-            yaw: desktopSnap.yaw,
-            pitch: desktopSnap.pitch
+            yaw: camYaw,
+            pitch: -0.75
           });
 
-          // Surface traction check
           slipCooldownSec = Math.max(0, slipCooldownSec - FIXED_DT);
           const footEntry = floorStore.getAtFootPosition(playerState.x, playerState.y, playerState.z);
           const horizSpeed = Math.hypot(playerState.vx, playerState.vz);
@@ -652,6 +781,8 @@ async function bootstrapEngine(): Promise<void> {
             if (tr.incidentType !== 'none') {
               slipCooldownSec = 3.5;
               fallStunSec = 1.6;
+              walkTarget = null;
+              dioramaCam.triggerImpact(0.38, 0.5);
               soundEngine.playSlip();
               soundEngine.playFallThud();
               const injury = getInjuryForIncident(tr.incidentType, merged.sprint);
@@ -670,21 +801,20 @@ async function bootstrapEngine(): Promise<void> {
                 detail: tr.hazardLabel ?? 'Caída al mismo nivel',
                 isError: true
               });
-              if (document.pointerLockElement) {
-                document.exitPointerLock?.();
-              }
               overlays.showAccidentReport(injury, report, fallOutcome.gameOver, () => {
                 if (fallOutcome.gameOver) {
                   finishTurn();
                 } else if (!touchControls.isVisible()) {
-                  inputManager.requestPointerLock();
+                  inputManager.setSessionActive(true);
                 }
               });
+              inputManager.setSessionActive(false);
+              hud.setPointerLocked(true);
             }
           }
 
-          // Step NPCs
-          const npcOutcome = stepNpcs(npcs, floorStore, FIXED_DT, npcRng);
+          // Deterministic A* NPC navigation without clipping walls/shelves
+          const npcOutcome = stepNpcs(npcs, floorStore, FIXED_DT, npcRng, worldStore);
           if (npcOutcome.fallenNpc) {
             vitals.npcFallsCount += 1;
             const penalty = npcOutcome.fallenNpc.hazardInspected ? -400 : -200;
@@ -709,7 +839,6 @@ async function bootstrapEngine(): Promise<void> {
         }
       }
 
-      // Zone mission & challenge triggers
       const currentZone = getZoneAtPosition(Math.floor(playerState.x), Math.floor(playerState.z));
       const zoneMissionIdx = SST_MISSIONS.findIndex((m) => m.zone === currentZone);
       if (zoneMissionIdx >= 0) {
@@ -719,7 +848,6 @@ async function bootstrapEngine(): Promise<void> {
           triggeredChallenges.add(mission.challengeId);
           const ch = getShuffledChallenge(mission.challengeId, deltaStore.getSeed());
           if (ch) {
-            if (document.pointerLockElement) document.exitPointerLock?.();
             overlays.showDecisionChallenge(ch, (opt) => {
               const delta = applyScoreDelta(vitals, opt.pointsDelta);
               vitals.health = Math.max(0, Math.min(100, vitals.health + opt.healthDelta));
@@ -738,8 +866,10 @@ async function bootstrapEngine(): Promise<void> {
                 detail: opt.isCorrect ? 'Procedimiento correcto' : ch.title,
                 isError: !opt.isCorrect
               });
-              if (!touchControls.isVisible()) inputManager.requestPointerLock();
+              if (!touchControls.isVisible()) inputManager.setSessionActive(true);
             });
+            inputManager.setSessionActive(false);
+            hud.setPointerLocked(true);
           }
         }
       }
@@ -776,29 +906,51 @@ async function bootstrapEngine(): Promise<void> {
       }
     }
 
-    npcRenderer.sync(npcs);
-
     const snap = inputManager.getSnapshot();
-    const eyeX = playerState.x;
-    const eyeY = playerState.y + PLAYER_EYE_HEIGHT - (fallStunSec > 0 ? 0.9 : 0);
-    const eyeZ = playerState.z;
+    const isSprintingNow = snap.sprint || touchSnap.sprint;
 
-    voxelRenderer.camera.position.set(eyeX, eyeY, eyeZ);
-    voxelRenderer.camera.rotation.set(snap.pitch, snap.yaw, fallTiltRad, 'YXZ');
+    dioramaCam.update(playerState.x, playerState.y, playerState.z, rawDtSec);
+    const [fwdX, fwdZ] = dioramaCam.getViewForwardXZ();
+    facilityRenderer.updateCutaway(playerState.x, playerState.z, fwdX, fwdZ);
+
+    playerRenderer.sync(
+      playerState.x,
+      playerState.y,
+      playerState.z,
+      playerState.vx,
+      playerState.vz,
+      playerState.onGround,
+      isSprintingNow,
+      fallStunSec > 0,
+      rawDtSec
+    );
+    npcRenderer.sync(npcs, rawDtSec);
+    floorRenderer.update(rawDtSec);
 
     if (!nightShift) {
       timeOfDay = normalizeTimeOfDay(timeOfDay + rawDtSec / DEFAULT_DAY_DURATION_SECONDS);
     }
+    voxelRenderer.setFocusPosition(playerState.x, playerState.y, playerState.z);
     const dayNightState = evaluateDayNightCycle(timeOfDay);
     voxelRenderer.updateDayNight(dayNightState);
 
-    const [dirX, dirY, dirZ] = getCameraForwardVector(snap.yaw, snap.pitch);
-    currentHit = raycastVoxelDDA(worldStore, eyeX, eyeY, eyeZ, dirX, dirY, dirZ);
-    if (currentHit) {
-      blockHighlight.setTarget(currentHit.x, currentHit.y, currentHit.z);
-    } else {
-      blockHighlight.clearTarget();
+    // Highlight hovered floor cell or nearby interactive hazard
+    hoveredCell = null;
+    if (snap.pointerX !== null && snap.pointerY !== null) {
+      const picked = dioramaCam.pickFloorCell(
+        snap.pointerX,
+        snap.pointerY,
+        window.innerWidth,
+        window.innerHeight
+      );
+      if (picked && picked.wx >= -14 && picked.wx <= 40 && picked.wz >= -12 && picked.wz <= 32) {
+        const blockId = worldStore.getWorldBlock(picked.wx, FACILITY_FLOOR_Y + 1, picked.wz) as BlockId;
+        hoveredCell = { wx: picked.wx, wy: FACILITY_FLOOR_Y, wz: picked.wz, id: blockId };
+      }
     }
+
+    const activeCell = resolveInteractionCell();
+    blockHighlight.setTarget(activeCell.wx, FACILITY_FLOOR_Y, activeCell.wz);
 
     voxelRenderer.render();
 
@@ -818,9 +970,7 @@ async function bootstrapEngine(): Promise<void> {
         Number(playerState.y.toFixed(2)),
         Number(playerState.z.toFixed(2))
       ],
-      targetedBlock: currentHit
-        ? { x: currentHit.x, y: currentHit.y, z: currentHit.z, id: currentHit.id }
-        : null
+      targetedBlock: { x: activeCell.wx, y: activeCell.wy, z: activeCell.wz, id: activeCell.id }
     };
 
     const currentZone = getZoneAtPosition(Math.floor(playerState.x), Math.floor(playerState.z));
@@ -854,6 +1004,9 @@ async function bootstrapEngine(): Promise<void> {
     blockHighlight.dispose();
     floorRenderer.dispose();
     npcRenderer.dispose();
+    playerRenderer.dispose();
+    facilityRenderer.dispose();
+    modelCache.dispose();
     chunkStreamer.dispose();
     workerPool.dispose();
     voxelRenderer.dispose();

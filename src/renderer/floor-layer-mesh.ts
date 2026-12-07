@@ -84,9 +84,22 @@ export class FloorLayerRenderer {
   }
 
   setHoverPreview(wx: number, wy: number, wz: number, activeTool: SstToolId): void {
+    const mat = this.ghostPreview.material;
     if (activeTool === 'wet_sign') {
       this.ghostPreview.visible = true;
+      this.ghostPreview.scale.set(1, 1, 1);
+      if (mat instanceof THREE.MeshBasicMaterial) mat.color.setHex(0xfacc15);
       this.ghostPreview.position.set(wx + 0.5, wy + 1.29, wz + 0.5);
+    } else if (activeTool === 'cable_cover') {
+      this.ghostPreview.visible = true;
+      this.ghostPreview.scale.set(1.3, 0.2, 1.3);
+      if (mat instanceof THREE.MeshBasicMaterial) mat.color.setHex(0xfb923c);
+      this.ghostPreview.position.set(wx + 0.5, wy + 1.07, wz + 0.5);
+    } else if (activeTool === 'spill_kit') {
+      this.ghostPreview.visible = true;
+      this.ghostPreview.scale.set(1.2, 0.15, 1.2);
+      if (mat instanceof THREE.MeshBasicMaterial) mat.color.setHex(0xf59e0b);
+      this.ghostPreview.position.set(wx + 0.5, wy + 1.05, wz + 0.5);
     } else {
       this.ghostPreview.visible = false;
     }

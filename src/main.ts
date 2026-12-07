@@ -296,6 +296,19 @@ async function bootstrapEngine(): Promise<void> {
     return false;
   };
 
+  const getAdjacentBinColor = (tx: number, tz: number): 'white' | 'black' | 'green' | 'red' | null => {
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const id = worldStore.getWorldBlock(tx + dx, FACILITY_FLOOR_Y + 1, tz + dz);
+        if (id === BlockId.BinWhite) return 'white';
+        if (id === BlockId.BinBlack) return 'black';
+        if (id === BlockId.BinGreen) return 'green';
+        if (id === BlockId.BinRed) return 'red';
+      }
+    }
+    return null;
+  };
+
   const remeshAffected = (affected: ReadonlyArray<{ cx: number; cz: number }>): void => {
     for (const { cx, cz } of affected) {
       chunkStreamer.remeshImmediate(cx, cz);
@@ -418,6 +431,39 @@ async function bootstrapEngine(): Promise<void> {
     const frontBlockId = worldStore.getWorldBlock(tx, FACILITY_FLOOR_Y + 1, tz);
 
     if (tool.id === 'hand' && interactionState.carrying !== 'none') {
+      if (interactionState.carrying === 'trash_bag') {
+        const binColor = getAdjacentBinColor(tx, tz);
+        const expected = interactionState.carryingTargetBin ?? 'black';
+        const binNames: Record<'white' | 'black' | 'green' | 'red', string> = {
+          white: 'Blanca (aprovechables/plástico)',
+          black: 'Negra (no aprovechables)',
+          green: 'Verde (orgánicos)',
+          red: 'Roja (peligrosos/contaminados)'
+        };
+        if (binColor) {
+          if (binColor === expected) {
+            interactionState.carrying = 'none';
+            interactionState.carryingLabel = null;
+            interactionState.carryingTargetBin = null;
+            const gained = applyScoreDelta(vitals, 60);
+            controlsApplied += 1;
+            emitFeedback('hand', tx, tz, { sound: 'success', haptic: 'confirm', particle: 'success_sparkle' });
+            overlays.showToast(`¡Residuo clasificado en caneca ${binNames[binColor]}! (+${gained} pts).`, 'success');
+          } else {
+            applyScoreDelta(vitals, -15);
+            emitFeedback('hand', tx, tz, { sound: 'warning', haptic: 'warning', particle: 'warning_puff' });
+            overlays.showToast(
+              `¡Caneca equivocada! Este residuo va en la caneca ${binNames[expected]} (Res. 2184) (-15 pts).`,
+              'danger'
+            );
+          }
+        } else {
+          emitFeedback('hand', tx, tz, { sound: 'warning', haptic: 'warning', particle: 'none' });
+          overlays.showToast(`Lleva la bolsa a la caneca ${binNames[expected]} en el Taller.`, 'info');
+        }
+        return;
+      }
+
       if (hasAdjacentDepositSpot(tx, tz)) {
         interactionState.carrying = 'none';
         interactionState.carryingLabel = null;
@@ -438,6 +484,34 @@ async function bootstrapEngine(): Promise<void> {
         overlays.showToast('Lleva la caja junto a una estantería (Bodega u Oficina) para guardarla segura.', 'info');
       }
       return;
+    }
+
+    if (tool.id === 'hand') {
+      const floorItem = floorStore.getAt(tx, FACILITY_FLOOR_Y, tz);
+      if (
+        floorItem &&
+        (floorItem.kind === 'plastic_wrap' ||
+          floorItem.kind === 'loose_trash' ||
+          floorItem.kind === 'metal_shavings')
+      ) {
+        floorStore.deleteAt(tx, FACILITY_FLOOR_Y, tz);
+        floorRenderer.sync(floorStore);
+        interactionState.carrying = 'trash_bag';
+        interactionState.carryingLabel = FLOOR_LAYER_META[floorItem.kind].label;
+        interactionState.carryingTargetBin =
+          floorItem.kind === 'plastic_wrap'
+            ? 'white'
+            : floorItem.kind === 'metal_shavings'
+              ? 'red'
+              : 'black';
+        const gained = applyScoreDelta(vitals, 40);
+        emitFeedback('hand', tx, tz, { sound: 'place', haptic: 'confirm', particle: 'success_sparkle' });
+        overlays.showToast(
+          `Residuo recogido (+${gained} pts). Llévalo a la caneca correcta en el Taller (Res. 2184).`,
+          'success'
+        );
+        return;
+      }
     }
 
     if (

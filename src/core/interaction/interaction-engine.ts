@@ -195,6 +195,7 @@ export interface InteractionSessionState {
   activeTool: SstToolId;
   carrying: CarryItemKind;
   carryingLabel: string | null;
+  carryingTargetBin?: 'white' | 'black' | 'green' | 'red' | null;
   mopCondition: MopCondition;
   discoveredClues: Set<string>;
 }

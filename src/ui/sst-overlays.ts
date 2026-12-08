@@ -64,27 +64,36 @@ export class SstOverlays {
   }
 
   showToast(message: string, tone: 'info' | 'success' | 'warning' | 'danger' = 'info'): void {
-    this.toastEl.textContent = message;
+    const icon = tone === 'success' ? '✓' : tone === 'danger' ? '✕' : tone === 'warning' ? '!' : 'ℹ';
+    this.toastEl.innerHTML = `<span class="sst-toast-icon">${icon}</span><span>${message}</span>`;
     this.toastEl.className = `sst-toast sst-toast-${tone}`;
     if (this.toastTimer !== null) {
       window.clearTimeout(this.toastTimer);
     }
     this.toastTimer = window.setTimeout(() => {
       this.toastEl.classList.add('hidden');
-    }, 3600);
+    }, 4200);
   }
 
   showInspectionCard(title: string, riskLevel: string, description: string, hint: string): void {
+    const filledBars = riskLevel === 'I' ? 4 : riskLevel === 'II' ? 3 : riskLevel === 'III' ? 2 : 1;
+    const barsHtml = [1, 2, 3, 4]
+      .map((i) => `<span class="sst-meter-seg ${i <= filledBars ? `lvl-${riskLevel}` : ''}"></span>`)
+      .join('');
     this.inspectEl.innerHTML = `
       <div class="sst-inspect-head">
         <strong>${title}</strong>
-        <span class="sst-risk-badge sst-risk-${riskLevel}">GTC 45: Nivel ${riskLevel}</span>
+        <span class="sst-risk-badge sst-risk-${riskLevel}">GTC 45 · Nivel ${riskLevel}</span>
       </div>
-      <p>${description}</p>
-      <small><strong>Control sugerido:</strong> ${hint}</small>
+      <div class="sst-risk-meter" aria-label="Nivel de riesgo">${barsHtml}</div>
+      <p class="sst-inspect-desc">${description}</p>
+      <div class="sst-inspect-action">
+        <span class="sst-action-tag">Acción recomendada</span>
+        <span>${hint}</span>
+      </div>
     `;
     this.inspectEl.classList.remove('hidden');
-    window.setTimeout(() => this.inspectEl.classList.add('hidden'), 4500);
+    window.setTimeout(() => this.inspectEl.classList.add('hidden'), 5200);
   }
 
   showRadioMessage(

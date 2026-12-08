@@ -473,23 +473,42 @@
 /* Overlays, Modals & Admin Panel */
 .sst-toast {
   position: fixed;
-  top: 72px;
+  top: 74px;
   left: 50%;
   transform: translateX(-50%);
-  max-width: min(480px, 90vw);
-  text-align: center;
-  padding: 11px 18px;
-  border-radius: 14px;
+  max-width: min(500px, 90vw);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-radius: 16px;
   font-size: 13.5px;
-  font-weight: 700;
+  font-weight: 600;
   z-index: 40;
   background: rgba(255, 255, 255, 0.96);
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  border-left: 5px solid #0284c7;
+  border: 1px solid rgba(15, 23, 42, 0.10);
   color: #0f172a;
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.16);
   backdrop-filter: blur(12px);
 }
+
+.sst-toast-icon {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+  background: #0284c7;
+}
+
+.sst-toast-success .sst-toast-icon { background: #16a34a; }
+.sst-toast-warning .sst-toast-icon { background: #d97706; }
+.sst-toast-danger .sst-toast-icon { background: #dc2626; }
 
 .sst-toast.hidden,
 .sst-inspect-card.hidden,
@@ -498,25 +517,67 @@
   display: none;
 }
 
-.sst-toast-success { border-left-color: #16a34a; color: #14532d; }
-.sst-toast-warning { border-left-color: #d97706; color: #78350f; }
-.sst-toast-danger { border-left-color: #dc2626; color: #7f1d1d; }
+.sst-toast-success { border-color: rgba(22, 163, 74, 0.35); color: #14532d; }
+.sst-toast-warning { border-color: rgba(217, 119, 6, 0.35); color: #78350f; }
+.sst-toast-danger { border-color: rgba(220, 38, 38, 0.35); color: #7f1d1d; }
 
 .sst-inspect-card {
   position: fixed;
   left: 16px;
   bottom: 118px;
-  max-width: 320px;
-  background: rgba(255, 255, 255, 0.96);
+  max-width: 330px;
+  background: rgba(255, 255, 255, 0.97);
   color: #0f172a;
   border: 1px solid rgba(15, 23, 42, 0.10);
-  border-top: 4px solid #0284c7;
-  border-radius: 14px;
-  padding: 13px 15px;
+  border-radius: 16px;
+  padding: 14px 16px;
   z-index: 35;
   font-size: 13px;
-  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16);
   backdrop-filter: blur(12px);
+}
+
+.sst-risk-meter {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin: 6px 0 10px;
+}
+
+.sst-meter-seg {
+  height: 5px;
+  border-radius: 999px;
+  background: #e2e8f0;
+}
+
+.sst-meter-seg.lvl-I { background: #ef4444; }
+.sst-meter-seg.lvl-II { background: #f97316; }
+.sst-meter-seg.lvl-III { background: #eab308; }
+.sst-meter-seg.lvl-IV { background: #22c55e; }
+
+.sst-inspect-desc {
+  margin: 0 0 10px;
+  color: #334155;
+  line-height: 1.4;
+}
+
+.sst-inspect-action {
+  background: #f1f5f9;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: #0f172a;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sst-action-tag {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #0284c7;
+  letter-spacing: 0.04em;
 }
 
 .sst-inspect-head {

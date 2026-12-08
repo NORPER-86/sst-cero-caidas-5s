@@ -611,14 +611,16 @@ def normalize_kenney_prop(src_rel: str, out_name: str, scale_factor: float, rot_
 
 def build_held_tools() -> None:
     """Builds 6 lightweight 1-draw-call held tool GLBs clearly visible in 3/4 view."""
-    # 1. Mop (Trapeador largo y visible)
+    # 1. Mop (Trapeador: empuñadura en 0,0,0 -> mango madera oscuro -> mopa azul/amarilla en la punta +Z)
     reset_scene()
-    m_stick = make_pbr_mat("MopStick", 0xF1F5F9, roughness=0.42, metallic=0.25)
-    m_head = make_pbr_mat("MopHead", 0x0284C7, roughness=0.55)
-    m_fringe = make_pbr_mat("MopFringe", 0xBAE6FD, roughness=0.78)
-    add_cyl("Handle", 0.024, 0.78, (0, 0, 0.30), m_stick, vertices=10)
-    add_box("Clamp", (0.20, 0.06, 0.045), (0, 0, -0.07), m_head)
-    add_box("Strings", (0.24, 0.11, 0.09), (0, 0, -0.12), m_fringe)
+    m_stick = make_pbr_mat("MopStick", 0x7C2D12, roughness=0.52)
+    m_clamp = make_pbr_mat("MopClamp", 0x0033A0, roughness=0.40)
+    m_head = make_pbr_mat("MopHead", 0x0EA5E9, roughness=0.68)
+    m_band = make_pbr_mat("MopBand", 0xFACC15, roughness=0.45)
+    add_cyl("Handle", 0.025, 0.72, (0, 0, 0.26), m_stick, vertices=10)
+    add_box("Clamp", (0.24, 0.07, 0.05), (0, 0, 0.60), m_clamp, bevel_width=0.008)
+    add_box("Band", (0.26, 0.09, 0.04), (0, 0, 0.63), m_band)
+    add_box("Strings", (0.28, 0.14, 0.11), (0, 0, 0.68), m_head, bevel_width=0.015)
     join_and_export("tool_mop.glb")
 
     # 2. Spill Kit (Kit Antiderrames)

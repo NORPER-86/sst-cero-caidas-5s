@@ -92,6 +92,7 @@ export class CharacterRig {
       // Tint helmet & vest materials cleanly
       helmetGroup.traverse((obj) => {
         if (obj instanceof THREE.Mesh && obj.material instanceof THREE.Material) {
+          obj.castShadow = false;
           const mat = obj.material.clone();
           if (mat instanceof THREE.MeshStandardMaterial && mat.name.includes('Helmet')) {
             mat.color.setHex(this.helmetColor);

@@ -40,9 +40,9 @@ export class HeldToolRenderer {
     const rightArm = root.getObjectByName('arm-right') ?? root.getObjectByName('torso') ?? root;
     const torso = root.getObjectByName('torso') ?? root;
 
-    this.toolHolder.position.set(-0.08, -0.02, 0.14);
-    this.toolHolder.rotation.set(Math.PI * 0.42, 0.12, -0.15);
-    this.toolHolder.scale.setScalar(1.15);
+    this.toolHolder.position.set(-0.02, -0.10, 0.05);
+    this.toolHolder.rotation.set(Math.PI * 0.56, 0.06, -0.08);
+    this.toolHolder.scale.setScalar(1.08);
     rightArm.add(this.toolHolder);
 
     this.carryHolder.position.set(0, 0.04, 0.25);
@@ -77,21 +77,21 @@ export class HeldToolRenderer {
       const t = 1 - this.poseTimer / 0.45;
       if (this.activePose === 'sweep_mop') {
         this.toolHolder.rotation.set(
-          Math.PI * 0.38 + Math.sin(t * Math.PI * 3) * 0.32,
-          Math.cos(t * Math.PI * 3) * 0.28,
-          0
+          Math.PI * 0.56 + Math.sin(t * Math.PI * 3) * 0.18,
+          0.06 + Math.cos(t * Math.PI * 3) * 0.36,
+          -0.08
         );
       } else if (this.activePose === 'aim_tablet' || this.activePose === 'scan_inspect') {
-        this.toolHolder.rotation.set(Math.PI * 0.12, -0.22, 0);
+        this.toolHolder.rotation.set(Math.PI * 0.16, -0.22, 0);
       } else {
         this.toolHolder.rotation.set(
-          Math.PI * 0.35 + Math.sin(t * Math.PI) * 0.55,
-          0,
-          0
+          Math.PI * 0.56 + Math.sin(t * Math.PI) * 0.42,
+          0.06,
+          -0.08
         );
       }
       if (this.poseTimer === 0) {
-        this.toolHolder.rotation.set(Math.PI * 0.42, 0.12, -0.15);
+        this.toolHolder.rotation.set(Math.PI * 0.56, 0.06, -0.08);
       }
     }
   }

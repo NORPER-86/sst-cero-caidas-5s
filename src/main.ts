@@ -230,6 +230,7 @@ async function bootstrapEngine(): Promise<void> {
   let nightShift = false;
   let hoveredCell: CellTarget | null = null;
   let walkTarget: { x: number; z: number } | null = null;
+  let pendingAutoUseCell: { wx: number; wz: number } | null = null;
   let lastSavedPos: [number, number, number] = [...FACILITY_SPAWN_POS];
   let timeOfDay = DEFAULT_START_TIME_OF_DAY;
 
@@ -718,16 +719,36 @@ async function bootstrapEngine(): Promise<void> {
     }
 
     const dist = Math.hypot(picked.wx + 0.5 - playerState.x, picked.wz + 0.5 - playerState.z);
-    const hasHazard = Boolean(floorStore.getAt(picked.wx, FACILITY_FLOOR_Y, picked.wz));
+    const exactHazard = floorStore.getAt(picked.wx, FACILITY_FLOOR_Y, picked.wz);
+    const nearHazard = exactHazard ?? findNearestFloorEntry(floorStore, picked.x, picked.z, 1.15);
     const frontId = worldStore.getWorldBlock(picked.wx, FACILITY_FLOOR_Y + 1, picked.wz);
     const isDestructibleObstacle =
       frontId === BlockId.CardboardBox || frontId === BlockId.HazardCrate;
 
-    if ((hasHazard || isDestructibleObstacle) && dist <= 3.6) {
-      applyToolAtCell(picked.wx, picked.wz);
+    if (nearHazard) {
+      const hDist = Math.hypot(nearHazard.wx + 0.5 - playerState.x, nearHazard.wz + 0.5 - playerState.z);
+      if (hDist <= 3.8) {
+        pendingAutoUseCell = null;
+        applyToolAtCell(nearHazard.wx, nearHazard.wz);
+        return;
+      }
+      pendingAutoUseCell = { wx: nearHazard.wx, wz: nearHazard.wz };
+      walkTarget = { x: nearHazard.wx + 0.5, z: nearHazard.wz + 0.5 };
       return;
     }
 
+    if (isDestructibleObstacle) {
+      if (dist <= 3.8) {
+        pendingAutoUseCell = null;
+        applyToolAtCell(picked.wx, picked.wz);
+        return;
+      }
+      pendingAutoUseCell = { wx: picked.wx, wz: picked.wz };
+      walkTarget = { x: picked.wx + 0.5, z: picked.wz + 0.5 };
+      return;
+    }
+
+    pendingAutoUseCell = null;
     if (isWalkableCell(worldStore, picked.wx, picked.wz, FACILITY_FLOOR_Y)) {
       walkTarget = { x: picked.wx + 0.5, z: picked.wz + 0.5 };
     } else if (dist <= 3.6) {
@@ -784,6 +805,7 @@ async function bootstrapEngine(): Promise<void> {
     tabletViewfinder.setActive(false);
     facilityBuilt = false;
     walkTarget = null;
+    pendingAutoUseCell = null;
     vitals = createInitialVitals();
     replayBuffer.clear();
     npcs = createDefaultNpcs();
@@ -1009,6 +1031,20 @@ async function bootstrapEngine(): Promise<void> {
 
           if (hasManualMove) {
             walkTarget = null;
+            pendingAutoUseCell = null;
+          }
+
+          if (pendingAutoUseCell) {
+            const pDist = Math.hypot(
+              pendingAutoUseCell.wx + 0.5 - playerState.x,
+              pendingAutoUseCell.wz + 0.5 - playerState.z
+            );
+            if (pDist <= 2.2) {
+              const target = pendingAutoUseCell;
+              pendingAutoUseCell = null;
+              walkTarget = null;
+              applyToolAtCell(target.wx, target.wz);
+            }
           }
 
           let autoForward = 0;

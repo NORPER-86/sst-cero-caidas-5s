@@ -196,26 +196,51 @@ export function createDefaultNpcs(): NpcWorker[] {
     },
     {
       id: 'npc-induccion',
-      name: 'Sofía (Inducción)',
-      role: 'Brigadista SST',
+      name: 'Sofía (Recepción)',
+      role: 'Auxiliar de Inducción',
       zone: 'induccion',
       vestColor: 0x0d9488,
       helmetColor: 0xffffff,
       modelVariant: 'female_b',
-      behavior: 'patrol',
+      behavior: 'desk_worker',
       carrying: 'none',
-      x: -3.5,
+      workFacingYaw: -Math.PI / 2,
+      x: -7.5,
       y: 11,
-      z: 13.5,
+      z: 12.5,
+      yaw: -Math.PI / 2,
+      state: 'working',
+      stateTimer: 4.5,
+      waypointIndex: 0,
+      waypoints: [
+        [-7.5, 12.5],
+        [-3.5, 12.5],
+        [-3.5, 4.5],
+        [-7.5, 4.5]
+      ]
+    },
+    {
+      id: 'npc-induccion-2',
+      name: 'Elena (Supervisora SST)',
+      role: 'Líder de Seguridad',
+      zone: 'induccion',
+      vestColor: 0x0033a0,
+      helmetColor: 0xffffff,
+      modelVariant: 'female_a',
+      behavior: 'carrier',
+      carrying: 'box',
+      x: -2.5,
+      y: 11,
+      z: 3.5,
       yaw: 0,
       state: 'walking',
       stateTimer: 0,
       waypointIndex: 0,
       waypoints: [
-        [-3.5, 13.5],
-        [-7.5, 13.5],
-        [-7.5, 3.5],
-        [-3.5, 3.5]
+        [-2.5, 3.5],
+        [-2.5, 8.5],
+        [2.5, 8.5],
+        [-2.5, 8.5]
       ]
     }
   ];

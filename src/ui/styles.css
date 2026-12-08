@@ -1015,3 +1015,82 @@
 .sst-npc-bubble-success { border-color: #16a34a; color: #166534; }
 .sst-npc-bubble-warning { border-color: #d97706; color: #92400e; }
 .sst-npc-bubble-danger { border-color: #dc2626; color: #991b1b; }
+
+.sst-carry-guide {
+  position: fixed;
+  left: 50%;
+  bottom: 108px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1.5px solid rgba(16, 185, 129, 0.45);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+  color: #0f172a;
+  font-size: 13px;
+  z-index: 45;
+  pointer-events: auto;
+  backdrop-filter: blur(12px);
+  max-width: min(92vw, 620px);
+}
+
+.sst-carry-guide.hidden {
+  display: none;
+}
+
+.sst-carry-guide.at-destination {
+  border-color: #059669;
+  background: rgba(236, 253, 245, 0.98);
+  box-shadow: 0 12px 30px rgba(5, 150, 105, 0.24);
+}
+
+.sst-carry-badge {
+  background: #d1fae5;
+  color: #065f46;
+  font-weight: 800;
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.sst-carry-text {
+  line-height: 1.3;
+}
+
+.sst-carry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  border-radius: 999px;
+  padding: 6px 14px;
+  background: #059669;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.28);
+}
+
+.sst-carry-btn:hover {
+  background: #047857;
+}
+
+.sst-carry-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.24);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+}

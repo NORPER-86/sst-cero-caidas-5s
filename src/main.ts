@@ -46,6 +46,7 @@ import { DEFAULT_WORLD_SEED } from './core/terrain-generator';
 import { SST_TOOLS, applySstToolInteractive } from './core/tools/tool-belt';
 import { validateTapePerimeter } from './core/tools/tape-validator';
 import type { GridCell } from './core/npc/pathfinding';
+import { findSafeDepositRoute, type SafeDepositRoute } from './core/world/safe-pathfinder';
 import { WorldStore } from './core/world-store';
 import { AdminPanelModal } from './admin/admin-panel';
 import { ChunkStreamer } from './game/chunk-streamer';
@@ -65,6 +66,7 @@ import { ModelCache } from './renderer/model-cache';
 import { NpcRenderer } from './renderer/npc-renderer';
 import { ParticlePool } from './renderer/particle-pool';
 import { PlayerRenderer } from './renderer/player-renderer';
+import { SafePathRenderer } from './renderer/safe-path-renderer';
 import { TapePerimeterRenderer } from './renderer/tape-perimeter-mesh';
 import { VoxelRenderer } from './renderer/voxel-renderer';
 import { HudOverlay, type JoinFormValues } from './ui/hud';
@@ -186,6 +188,8 @@ async function bootstrapEngine(): Promise<void> {
   const npcRenderer = new NpcRenderer(voxelRenderer.scene, modelCache);
   const playerRenderer = new PlayerRenderer(voxelRenderer.scene, modelCache);
   const particlePool = new ParticlePool(voxelRenderer.scene);
+  const safePathRenderer = new SafePathRenderer();
+  voxelRenderer.scene.add(safePathRenderer.group);
   const tapeRenderer = new TapePerimeterRenderer(voxelRenderer.scene);
   const dioramaCam = new DioramaCameraController(voxelRenderer.camera, FACILITY_FLOOR_Y + 1);
 
@@ -193,6 +197,7 @@ async function bootstrapEngine(): Promise<void> {
   voxelRenderer.registerShadowPassExclude(npcRenderer.group);
   voxelRenderer.registerShadowPassExclude(playerRenderer.group);
   voxelRenderer.registerShadowPassExclude(floorRenderer.group);
+  voxelRenderer.registerShadowPassExclude(safePathRenderer.group);
   voxelRenderer.registerShadowPassExclude(particlePool.points);
   voxelRenderer.registerShadowPassExclude(tapeRenderer.group);
 
@@ -257,6 +262,9 @@ async function bootstrapEngine(): Promise<void> {
   let sprintDustTimer = 0;
   let activeTapePosts: GridCell[] = [];
   const reportedTargetKeys = new Set<string>();
+  let activeSafeRoute: SafeDepositRoute | null = null;
+  let lastRouteCellKey = '';
+  let lastRouteCarryKey = '';
 
   const emitFeedback = (
     actionId: InteractionActionId,
@@ -425,65 +433,132 @@ async function bootstrapEngine(): Promise<void> {
     );
   };
 
+  const refreshSafeRoute = (force = false): void => {
+    if (!facilityBuilt || interactionState.carrying === 'none') {
+      if (activeSafeRoute !== null || lastRouteCarryKey !== '') {
+        activeSafeRoute = null;
+        lastRouteCellKey = '';
+        lastRouteCarryKey = '';
+        safePathRenderer.setRoute(null, FACILITY_FLOOR_Y);
+        overlays.hideCarryGuide();
+      }
+      return;
+    }
+
+    const px = Math.floor(playerState.x);
+    const pz = Math.floor(playerState.z);
+    const cellKey = `${px},${pz}`;
+    const carryKey = `${interactionState.carrying}|${interactionState.carryingTargetBin ?? ''}|${controlsApplied}`;
+    if (!force && cellKey === lastRouteCellKey && carryKey === lastRouteCarryKey && activeSafeRoute) {
+      return;
+    }
+
+    lastRouteCellKey = cellKey;
+    lastRouteCarryKey = carryKey;
+    activeSafeRoute = findSafeDepositRoute(
+      playerState.x,
+      playerState.z,
+      interactionState.carrying,
+      interactionState.carryingTargetBin,
+      worldStore,
+      floorStore,
+      FACILITY_FLOOR_Y
+    );
+    safePathRenderer.setRoute(activeSafeRoute, FACILITY_FLOOR_Y);
+    if (activeSafeRoute) {
+      overlays.showCarryGuide(
+        interactionState.carryingLabel ?? 'Objeto',
+        activeSafeRoute.destinationLabel,
+        activeSafeRoute.isAtDestination,
+        () => {
+          tryDropCarriedObject();
+        }
+      );
+    } else {
+      overlays.hideCarryGuide();
+    }
+  };
+
+  const tryDropCarriedObject = (targetX?: number, targetZ?: number): boolean => {
+    if (interactionState.carrying === 'none') return false;
+    const tx = targetX ?? Math.floor(playerState.x);
+    const tz = targetZ ?? Math.floor(playerState.z);
+    const zone = getZoneAtPosition(tx, tz);
+
+    if (interactionState.carrying === 'trash_bag') {
+      const binColor = getAdjacentBinColor(tx, tz);
+      const expected = interactionState.carryingTargetBin ?? 'black';
+      const binNames: Record<'white' | 'black' | 'green' | 'red', string> = {
+        white: 'Blanca (aprovechables/plástico)',
+        black: 'Negra (no aprovechables)',
+        green: 'Verde (orgánicos)',
+        red: 'Roja (peligrosos/contaminados)'
+      };
+      if (binColor) {
+        if (binColor === expected) {
+          interactionState.carrying = 'none';
+          interactionState.carryingLabel = null;
+          interactionState.carryingTargetBin = null;
+          const gained = applyScoreDelta(vitals, 60);
+          controlsApplied += 1;
+          emitFeedback('hand', tx, tz, { sound: 'success', haptic: 'confirm', particle: 'success_sparkle' });
+          overlays.showToast(`¡Residuo clasificado en caneca ${binNames[binColor]}! (+${gained} pts).`, 'success');
+          refreshSafeRoute(true);
+          return true;
+        }
+        applyScoreDelta(vitals, -15);
+        emitFeedback('hand', tx, tz, { sound: 'warning', haptic: 'warning', particle: 'warning_puff' });
+        overlays.showToast(
+          `¡Caneca equivocada! Este residuo va en la caneca ${binNames[expected]} (Res. 2184) (-15 pts).`,
+          'danger'
+        );
+        return false;
+      }
+      emitFeedback('hand', tx, tz, { sound: 'warning', haptic: 'warning', particle: 'none' });
+      overlays.showToast(`Sigue la ruta verde hasta la caneca ${binNames[expected]} y presiona F.`, 'info');
+      return false;
+    }
+
+    if (hasAdjacentDepositSpot(tx, tz)) {
+      interactionState.carrying = 'none';
+      interactionState.carryingLabel = null;
+      const gained = applyScoreDelta(vitals, 60);
+      controlsApplied += 1;
+      emitFeedback('hand', tx, tz, { sound: 'success', haptic: 'confirm', particle: 'success_sparkle' });
+      overlays.showToast(`Carga almacenada de forma segura en estantería (+${gained} pts).`, 'success');
+      tournamentClient.emitEvent({
+        type: 'hazard_controlled',
+        zone,
+        pointsDelta: gained,
+        healthAfter: vitals.health,
+        detail: 'Carga ubicada en estantería',
+        isError: false
+      });
+      refreshSafeRoute(true);
+      return true;
+    }
+
+    emitFeedback('hand', tx, tz, { sound: 'warning', haptic: 'warning', particle: 'none' });
+    overlays.showToast('Sigue la ruta verde hasta una estantería segura y presiona F para dejarla.', 'info');
+    return false;
+  };
+
   const applyToolAtCell = (tx: number, tz: number): void => {
     const snap = inputManager.getSnapshot();
     const tool = SST_TOOLS[snap.selectedSlot] ?? SST_TOOLS[0]!;
     const zone = getZoneAtPosition(tx, tz);
     const frontBlockId = worldStore.getWorldBlock(tx, FACILITY_FLOOR_Y + 1, tz);
 
-    if (tool.id === 'hand' && interactionState.carrying !== 'none') {
-      if (interactionState.carrying === 'trash_bag') {
-        const binColor = getAdjacentBinColor(tx, tz);
-        const expected = interactionState.carryingTargetBin ?? 'black';
-        const binNames: Record<'white' | 'black' | 'green' | 'red', string> = {
-          white: 'Blanca (aprovechables/plástico)',
-          black: 'Negra (no aprovechables)',
-          green: 'Verde (orgánicos)',
-          red: 'Roja (peligrosos/contaminados)'
-        };
-        if (binColor) {
-          if (binColor === expected) {
-            interactionState.carrying = 'none';
-            interactionState.carryingLabel = null;
-            interactionState.carryingTargetBin = null;
-            const gained = applyScoreDelta(vitals, 60);
-            controlsApplied += 1;
-            emitFeedback('hand', tx, tz, { sound: 'success', haptic: 'confirm', particle: 'success_sparkle' });
-            overlays.showToast(`¡Residuo clasificado en caneca ${binNames[binColor]}! (+${gained} pts).`, 'success');
-          } else {
-            applyScoreDelta(vitals, -15);
-            emitFeedback('hand', tx, tz, { sound: 'warning', haptic: 'warning', particle: 'warning_puff' });
-            overlays.showToast(
-              `¡Caneca equivocada! Este residuo va en la caneca ${binNames[expected]} (Res. 2184) (-15 pts).`,
-              'danger'
-            );
-          }
-        } else {
-          emitFeedback('hand', tx, tz, { sound: 'warning', haptic: 'warning', particle: 'none' });
-          overlays.showToast(`Lleva la bolsa a la caneca ${binNames[expected]} en el Taller.`, 'info');
-        }
-        return;
-      }
-
-      if (hasAdjacentDepositSpot(tx, tz)) {
-        interactionState.carrying = 'none';
-        interactionState.carryingLabel = null;
-        const gained = applyScoreDelta(vitals, 60);
-        controlsApplied += 1;
-        emitFeedback('hand', tx, tz, { sound: 'success', haptic: 'confirm', particle: 'success_sparkle' });
-        overlays.showToast(`Carga almacenada de forma segura en estantería (+${gained} pts).`, 'success');
-        tournamentClient.emitEvent({
-          type: 'hazard_controlled',
-          zone,
-          pointsDelta: gained,
-          healthAfter: vitals.health,
-          detail: 'Carga ubicada en estantería',
-          isError: false
-        });
-      } else {
-        emitFeedback('hand', tx, tz, { sound: 'warning', haptic: 'warning', particle: 'none' });
-        overlays.showToast('Lleva la caja junto a una estantería (Bodega u Oficina) para guardarla segura.', 'info');
-      }
+    if (
+      interactionState.carrying !== 'none' &&
+      (tool.id === 'hand' ||
+        frontBlockId === BlockId.Shelf ||
+        frontBlockId === BlockId.BinWhite ||
+        frontBlockId === BlockId.BinBlack ||
+        frontBlockId === BlockId.BinGreen ||
+        frontBlockId === BlockId.BinRed)
+    ) {
+      tryDropCarriedObject(tx, tz);
       return;
     }
 
@@ -505,12 +580,14 @@ async function bootstrapEngine(): Promise<void> {
             : floorItem.kind === 'metal_shavings'
               ? 'red'
               : 'black';
+        slipCooldownSec = Math.max(slipCooldownSec, 1.2);
         const gained = applyScoreDelta(vitals, 40);
         emitFeedback('hand', tx, tz, { sound: 'place', haptic: 'confirm', particle: 'success_sparkle' });
         overlays.showToast(
-          `Residuo recogido (+${gained} pts). Llévalo a la caneca correcta en el Taller (Res. 2184).`,
+          `Residuo recogido (+${gained} pts). Sigue la ruta verde hacia la caneca y presiona F al llegar.`,
           'success'
         );
+        refreshSafeRoute(true);
         return;
       }
     }
@@ -522,9 +599,14 @@ async function bootstrapEngine(): Promise<void> {
       if (applyWorldEdit(tx, FACILITY_FLOOR_Y + 1, tz, BlockId.Air)) {
         interactionState.carrying = frontBlockId === BlockId.HazardCrate ? 'hazard_crate' : 'box';
         interactionState.carryingLabel = frontBlockId === BlockId.HazardCrate ? 'Estiba peligrosa' : 'Caja de pasillo';
+        slipCooldownSec = Math.max(slipCooldownSec, 1.2);
         const gained = applyScoreDelta(vitals, 40);
         emitFeedback('hand', tx, tz, { sound: 'break', haptic: 'confirm', particle: 'success_sparkle' });
-        overlays.showToast(`Obstáculo levantado (+${gained} pts). Llévalo a una estantería.`, 'success');
+        overlays.showToast(
+          `Objeto recogido (+${gained} pts). Sigue la ruta verde hacia la estantería y presiona F al llegar.`,
+          'success'
+        );
+        refreshSafeRoute(true);
       }
       return;
     }
@@ -737,7 +819,15 @@ async function bootstrapEngine(): Promise<void> {
       return;
     }
 
-    if (isDestructibleObstacle) {
+    const isDepositBlock =
+      interactionState.carrying !== 'none' &&
+      (frontId === BlockId.Shelf ||
+        frontId === BlockId.BinWhite ||
+        frontId === BlockId.BinBlack ||
+        frontId === BlockId.BinGreen ||
+        frontId === BlockId.BinRed);
+
+    if (isDestructibleObstacle || isDepositBlock) {
       if (dist <= 3.8) {
         pendingAutoUseCell = null;
         applyToolAtCell(picked.wx, picked.wz);
@@ -963,6 +1053,12 @@ async function bootstrapEngine(): Promise<void> {
       handleInspect();
     },
     onInspect: handleInspect,
+    onDropCarried: () => {
+      if (!overlays.hasOpenModal()) {
+        soundEngine.unlock();
+        tryDropCarriedObject();
+      }
+    },
     onRotateCamera: (step) => {
       dioramaCam.rotate90(step);
       emitFeedback('rotate', playerState.x, playerState.z, { particle: 'none', pose: 'none' });
@@ -1314,6 +1410,8 @@ async function bootstrapEngine(): Promise<void> {
       sprintDustTimer = 0;
     }
     particlePool.update(rawDtSec);
+    refreshSafeRoute();
+    safePathRenderer.update(now / 1000);
     npcRenderer.sync(npcs, rawDtSec);
     floorRenderer.update(rawDtSec);
 

@@ -24,6 +24,7 @@ export class SstOverlays {
   private readonly root: HTMLDivElement;
   private readonly toastEl: HTMLDivElement;
   private readonly inspectEl: HTMLDivElement;
+  private readonly carryGuideEl: HTMLDivElement;
   private readonly radioEl: HTMLDivElement;
   private readonly decisionModal: HTMLDivElement;
   private readonly accidentModal: HTMLDivElement;
@@ -40,6 +41,9 @@ export class SstOverlays {
     this.inspectEl = document.createElement('div');
     this.inspectEl.className = 'sst-inspect-card hidden';
 
+    this.carryGuideEl = document.createElement('div');
+    this.carryGuideEl.className = 'sst-carry-guide hidden';
+
     this.radioEl = document.createElement('div');
     this.radioEl.className = 'sst-radio-banner hidden';
 
@@ -55,6 +59,7 @@ export class SstOverlays {
     this.root.append(
       this.toastEl,
       this.inspectEl,
+      this.carryGuideEl,
       this.radioEl,
       this.decisionModal,
       this.accidentModal,
@@ -94,6 +99,48 @@ export class SstOverlays {
     `;
     this.inspectEl.classList.remove('hidden');
     window.setTimeout(() => this.inspectEl.classList.add('hidden'), 5200);
+  }
+
+  private lastCarryKey = '';
+
+  showCarryGuide(
+    itemLabel: string,
+    destinationLabel: string,
+    isAtDestination: boolean,
+    onDropClick: () => void
+  ): void {
+    const stateKey = `${itemLabel}|${destinationLabel}|${isAtDestination}`;
+    if (this.lastCarryKey === stateKey && !this.carryGuideEl.classList.contains('hidden')) {
+      return;
+    }
+    this.lastCarryKey = stateKey;
+    this.carryGuideEl.className = `sst-carry-guide${isAtDestination ? ' at-destination' : ''}`;
+    if (isAtDestination) {
+      this.carryGuideEl.innerHTML = `
+        <span class="sst-carry-badge">✓ Punto seguro alcanzado</span>
+        <span class="sst-carry-text">Deja <strong>${itemLabel}</strong> en <strong>${destinationLabel}</strong></span>
+        <button type="button" class="sst-carry-btn" id="sst-carry-drop-btn"><kbd class="sst-carry-key">F</kbd> Dejar aquí</button>
+      `;
+      this.carryGuideEl
+        .querySelector('#sst-carry-drop-btn')
+        ?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onDropClick();
+        });
+    } else {
+      this.carryGuideEl.innerHTML = `
+        <span class="sst-carry-badge">📦 Cargando</span>
+        <span class="sst-carry-text"><strong>${itemLabel}</strong> — Sigue la ruta verde hacia <strong>${destinationLabel}</strong></span>
+      `;
+    }
+  }
+
+  hideCarryGuide(): void {
+    if (this.lastCarryKey === '' && this.carryGuideEl.classList.contains('hidden')) {
+      return;
+    }
+    this.lastCarryKey = '';
+    this.carryGuideEl.classList.add('hidden');
   }
 
   showRadioMessage(

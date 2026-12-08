@@ -39,6 +39,7 @@ export class InputManager {
   private onRotateCameraCallback?: (step: 1 | -1) => void;
   private onZoomCallback?: (deltaY: number) => void;
   private onPauseToggleCallback?: () => void;
+  private onDropCarriedCallback?: () => void;
 
   private readonly boundKeyDown = (e: KeyboardEvent): void => this.handleKeyDown(e.code, e.repeat);
   private readonly boundKeyUp = (e: KeyboardEvent): void => this.handleKeyUp(e.code);
@@ -98,6 +99,7 @@ export class InputManager {
       onRotateCamera?: (step: 1 | -1) => void;
       onZoom?: (deltaY: number) => void;
       onPauseToggle?: () => void;
+      onDropCarried?: () => void;
     }
   ): void {
     this.element = element;
@@ -109,6 +111,7 @@ export class InputManager {
     this.onRotateCameraCallback = callbacks?.onRotateCamera;
     this.onZoomCallback = callbacks?.onZoom;
     this.onPauseToggleCallback = callbacks?.onPauseToggle;
+    this.onDropCarriedCallback = callbacks?.onDropCarried;
 
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
@@ -184,6 +187,11 @@ export class InputManager {
 
     if (code === 'KeyE' && !repeat) {
       this.onInspectCallback?.();
+      return;
+    }
+
+    if (code === 'KeyF' && !repeat) {
+      this.onDropCarriedCallback?.();
       return;
     }
 

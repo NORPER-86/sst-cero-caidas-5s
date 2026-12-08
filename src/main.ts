@@ -656,7 +656,18 @@ async function bootstrapEngine(): Promise<void> {
         if (tool.id === 'report_tablet') reportsCount += 1;
       }
       emitFeedback(tool.id, tx, tz, {
-        sound: result.sound === 'success' ? 'success' : result.sound === 'warning' ? 'warning' : 'place',
+        sound:
+          result.sound === 'success'
+            ? 'success'
+            : result.sound === 'warning'
+              ? 'warning'
+              : tool.id === 'mop'
+                ? 'mop_swish'
+                : tool.id === 'spill_kit'
+                  ? 'granules'
+                  : tool.id === 'cable_cover'
+                    ? 'metal_snap'
+                    : 'place',
         haptic: result.pointsDelta < 0 ? 'warning' : 'confirm',
         particle:
           result.pointsDelta < 0

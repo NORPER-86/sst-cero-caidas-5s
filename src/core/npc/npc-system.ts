@@ -1,10 +1,12 @@
 import { FLOOR_LAYER_META, type FloorLayerStore } from '../floor-layers';
+import type { CarryItemKind } from '../interaction/interaction-engine';
 import { Mulberry32 } from '../rng';
 import type { FacilityZone } from '../scene-loader';
 import { CellReservationTable } from './cell-reservation';
 import { findGridPath, isWalkableCell, type GridCell, type WalkabilityView } from './pathfinding';
 
 export type NpcState = 'walking' | 'working' | 'cluttering' | 'at_risk' | 'fallen' | 'recovering';
+export type NpcBehavior = 'patrol' | 'desk_worker' | 'carrier' | 'machine_op';
 
 export interface NpcWorker {
   readonly id: string;
@@ -14,6 +16,9 @@ export interface NpcWorker {
   readonly vestColor: number;
   readonly helmetColor: number;
   readonly modelVariant: 'male_a' | 'male_b' | 'female_a' | 'female_b';
+  readonly behavior?: NpcBehavior;
+  readonly carrying?: CarryItemKind;
+  readonly workFacingYaw?: number;
   x: number;
   y: number;
   z: number;
@@ -47,6 +52,8 @@ export function createDefaultNpcs(): NpcWorker[] {
       vestColor: 0xf97316,
       helmetColor: 0xfacc15,
       modelVariant: 'male_a',
+      behavior: 'carrier',
+      carrying: 'box',
       x: 3.5,
       y: 11,
       z: 4.5,
@@ -65,6 +72,30 @@ export function createDefaultNpcs(): NpcWorker[] {
       ]
     },
     {
+      id: 'npc-bodega-2',
+      name: 'Diego (Logística)',
+      role: 'Movilizador de Carga',
+      zone: 'bodega',
+      vestColor: 0xea580c,
+      helmetColor: 0xffffff,
+      modelVariant: 'male_b',
+      behavior: 'carrier',
+      carrying: 'hazard_crate',
+      x: 21.5,
+      y: 11,
+      z: 4.5,
+      yaw: 0,
+      state: 'walking',
+      stateTimer: 0,
+      waypointIndex: 0,
+      waypoints: [
+        [21.5, 4.5],
+        [21.5, 11.5],
+        [15.5, 11.5],
+        [15.5, 4.5]
+      ]
+    },
+    {
       id: 'npc-oficina',
       name: 'Laura (Oficina)',
       role: 'Auxiliar Administrativa',
@@ -72,18 +103,45 @@ export function createDefaultNpcs(): NpcWorker[] {
       vestColor: 0x0284c7,
       helmetColor: 0xffffff,
       modelVariant: 'female_a',
-      x: 4.5,
+      behavior: 'desk_worker',
+      carrying: 'none',
+      workFacingYaw: Math.PI,
+      x: 4.0,
       y: 11,
-      z: 22.5,
-      yaw: 0,
-      state: 'walking',
-      stateTimer: 0,
+      z: 21.5,
+      yaw: Math.PI,
+      state: 'working',
+      stateTimer: 5.0,
       waypointIndex: 0,
       waypoints: [
-        [4.5, 22.5],
+        [4.0, 21.5],
+        [8.5, 27.5],
         [14.5, 22.5],
-        [14.5, 26.5],
-        [5.5, 26.5]
+        [4.0, 21.5]
+      ]
+    },
+    {
+      id: 'npc-oficina-2',
+      name: 'Mateo (Sistemas)',
+      role: 'Analista Administrativo',
+      zone: 'oficina',
+      vestColor: 0x0369a1,
+      helmetColor: 0x38bdf8,
+      modelVariant: 'male_a',
+      behavior: 'desk_worker',
+      carrying: 'none',
+      workFacingYaw: Math.PI,
+      x: 13.0,
+      y: 11,
+      z: 25.5,
+      yaw: Math.PI,
+      state: 'working',
+      stateTimer: 6.0,
+      waypointIndex: 0,
+      waypoints: [
+        [13.0, 25.5],
+        [3.5, 27.5],
+        [5.5, 22.5]
       ]
     },
     {
@@ -94,18 +152,46 @@ export function createDefaultNpcs(): NpcWorker[] {
       vestColor: 0xeab308,
       helmetColor: 0x0ea5e9,
       modelVariant: 'male_b',
-      x: 23.5,
+      behavior: 'machine_op',
+      carrying: 'none',
+      workFacingYaw: Math.PI,
+      x: 26.5,
       y: 11,
       z: 22.5,
+      yaw: Math.PI,
+      state: 'working',
+      stateTimer: 4.5,
+      waypointIndex: 0,
+      waypoints: [
+        [26.5, 22.5],
+        [31.5, 20.5],
+        [34.5, 22.5],
+        [34.5, 27.5],
+        [24.5, 27.5]
+      ]
+    },
+    {
+      id: 'npc-taller-2',
+      name: 'Valeria (Mantenimiento)',
+      role: 'Inspección de Residuos',
+      zone: 'taller',
+      vestColor: 0x16a34a,
+      helmetColor: 0xffffff,
+      modelVariant: 'female_a',
+      behavior: 'patrol',
+      carrying: 'none',
+      x: 32.5,
+      y: 11,
+      z: 26.5,
       yaw: 0,
       state: 'walking',
       stateTimer: 0,
       waypointIndex: 0,
       waypoints: [
-        [23.5, 22.5],
-        [34.5, 22.5],
-        [34.5, 27.5],
-        [24.5, 27.5]
+        [32.5, 26.5],
+        [35.5, 26.5],
+        [35.5, 20.5],
+        [29.5, 24.5]
       ]
     },
     {
@@ -116,6 +202,8 @@ export function createDefaultNpcs(): NpcWorker[] {
       vestColor: 0x0d9488,
       helmetColor: 0xffffff,
       modelVariant: 'female_b',
+      behavior: 'patrol',
+      carrying: 'none',
       x: -3.5,
       y: 11,
       z: 13.5,
@@ -173,6 +261,20 @@ export function stepNpcs(
       if (npc.stateTimer <= 0) {
         npc.state = npc.state === 'fallen' ? 'recovering' : 'walking';
         npc.stateTimer = npc.state === 'recovering' ? 2.0 : 0;
+      }
+      continue;
+    }
+
+    if (npc.state === 'working') {
+      npc.stateTimer -= dt;
+      if (npc.workFacingYaw !== undefined) {
+        npc.yaw = npc.workFacingYaw;
+      }
+      if (npc.stateTimer <= 0) {
+        npc.state = 'walking';
+        npc.waypointIndex = (npc.waypointIndex + 1) % npc.waypoints.length;
+        npc.path = undefined;
+        npc.pathStep = 0;
       }
       continue;
     }
@@ -237,9 +339,17 @@ export function stepNpcs(
           if (!isLastStep) {
             npc.pathStep = stepIdx + 1;
           } else {
-            npc.waypointIndex = (npc.waypointIndex + 1) % npc.waypoints.length;
-            npc.path = undefined;
-            npc.pathStep = 0;
+            if ((npc.behavior === 'desk_worker' || npc.behavior === 'machine_op') && npc.waypointIndex === 0) {
+              npc.state = 'working';
+              npc.stateTimer = 5.5;
+              npc.path = undefined;
+              npc.pathStep = 0;
+              if (npc.workFacingYaw !== undefined) npc.yaw = npc.workFacingYaw;
+            } else {
+              npc.waypointIndex = (npc.waypointIndex + 1) % npc.waypoints.length;
+              npc.path = undefined;
+              npc.pathStep = 0;
+            }
           }
         }
       } else {

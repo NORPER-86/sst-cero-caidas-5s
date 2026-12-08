@@ -47,6 +47,10 @@ export type SpatialSoundId =
   | 'thud'
   | 'scan'
   | 'tape_snap'
+  | 'mop_swish'
+  | 'metal_snap'
+  | 'granules'
+  | 'shutter'
   | 'none';
 
 export type HapticPatternId = 'tap' | 'confirm' | 'warning' | 'impact' | 'none';
@@ -87,7 +91,7 @@ export const INTERACTION_COVERAGE_MATRIX: Record<InteractionActionId, Interactio
     heldModel: 'tool_mop.glb',
     defaultPose: 'sweep_mop',
     defaultParticle: 'water_splash',
-    defaultSound: 'place',
+    defaultSound: 'mop_swish',
     defaultHaptic: 'tap'
   },
   spill_kit: {
@@ -96,7 +100,7 @@ export const INTERACTION_COVERAGE_MATRIX: Record<InteractionActionId, Interactio
     heldModel: 'tool_spill_kit.glb',
     defaultPose: 'pour_absorbent',
     defaultParticle: 'oil_granules',
-    defaultSound: 'place',
+    defaultSound: 'granules',
     defaultHaptic: 'confirm'
   },
   wet_sign: {
@@ -123,7 +127,7 @@ export const INTERACTION_COVERAGE_MATRIX: Record<InteractionActionId, Interactio
     heldModel: 'tool_cable_cover.glb',
     defaultPose: 'snap_cover',
     defaultParticle: 'spark',
-    defaultSound: 'success',
+    defaultSound: 'metal_snap',
     defaultHaptic: 'confirm'
   },
   report_tablet: {
@@ -132,7 +136,7 @@ export const INTERACTION_COVERAGE_MATRIX: Record<InteractionActionId, Interactio
     heldModel: 'tool_report_tablet.glb',
     defaultPose: 'aim_tablet',
     defaultParticle: 'success_sparkle',
-    defaultSound: 'scan',
+    defaultSound: 'shutter',
     defaultHaptic: 'confirm'
   },
   inspect: {

@@ -62,6 +62,69 @@ export class SoundEngine {
     this.playTone(740, 520, 0.22, 'sawtooth', 0.1);
   }
 
+  playMopSwish(): void {
+    this.playNoiseSweep(340, 880, 0.24, 'bandpass', 0.18);
+    setTimeout(() => this.playTone(420, 290, 0.08, 'sine', 0.06), 70);
+  }
+
+  playTapeRip(): void {
+    this.playNoiseSweep(1600, 950, 0.13, 'highpass', 0.14);
+  }
+
+  playMetalSnap(): void {
+    this.playTone(320, 140, 0.07, 'square', 0.1);
+    this.playTone(640, 480, 0.06, 'triangle', 0.08);
+  }
+
+  playGranules(): void {
+    this.playNoiseSweep(2400, 1400, 0.18, 'bandpass', 0.14);
+  }
+
+  playShutter(): void {
+    this.playTone(1100, 520, 0.04, 'triangle', 0.1);
+    setTimeout(() => this.playTone(880, 420, 0.05, 'triangle', 0.08), 55);
+  }
+
+  private playNoiseSweep(
+    startFreq: number,
+    endFreq: number,
+    durationSec: number,
+    filterType: BiquadFilterType,
+    volume: number
+  ): void {
+    if (!this.ctx || this.ctx.state !== 'running') {
+      return;
+    }
+    const sampleRate = this.ctx.sampleRate;
+    const frameCount = Math.max(1, Math.floor(sampleRate * durationSec));
+    const buffer = this.ctx.createBuffer(1, frameCount, sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < frameCount; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = filterType;
+    const now = this.ctx.currentTime;
+    filter.frequency.setValueAtTime(startFreq, now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(80, endFreq), now + durationSec);
+    filter.Q.value = 1.8;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    src.start(now);
+    src.stop(now + durationSec + 0.01);
+  }
+
   private playTone(
     startFreq: number,
     endFreq: number,

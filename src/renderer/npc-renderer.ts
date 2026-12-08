@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { NpcState, NpcWorker } from '../core/npc/npc-system';
 import { CharacterRig, type CharacterAnimState } from './character-rig';
+import { HeldToolRenderer } from './held-tool-renderer';
 import type { ModelCache } from './model-cache';
 
 const MODEL_BY_VARIANT: Record<NpcWorker['modelVariant'], string> = {
@@ -12,6 +13,7 @@ const MODEL_BY_VARIANT: Record<NpcWorker['modelVariant'], string> = {
 
 interface NpcInstance {
   readonly rig: CharacterRig;
+  readonly heldTool: HeldToolRenderer;
   readonly badgeSprite: THREE.Sprite;
   lastBadgeState: NpcState | null;
   smoothYaw: number;
@@ -97,6 +99,11 @@ export class NpcRenderer {
       if (!entry) {
         const modelFile = MODEL_BY_VARIANT[npc.modelVariant] ?? 'char_male_a.glb';
         const rig = new CharacterRig(this.modelCache, modelFile, npc.vestColor, npc.helmetColor);
+        const heldTool = new HeldToolRenderer(this.modelCache);
+        rig.attachHeldTool(heldTool);
+        if (npc.carrying && npc.carrying !== 'none') {
+          heldTool.setState('hand', npc.carrying, 'clean');
+        }
         const spriteMat = new THREE.SpriteMaterial({
           map: getBadgeTexture(npc.state),
           transparent: true,
@@ -110,6 +117,7 @@ export class NpcRenderer {
 
         entry = {
           rig,
+          heldTool,
           badgeSprite,
           lastBadgeState: npc.state,
           smoothYaw: npc.yaw
@@ -126,7 +134,13 @@ export class NpcRenderer {
       entry.rig.group.rotation.y = entry.smoothYaw;
 
       const animState: CharacterAnimState =
-        npc.state === 'fallen' ? 'fall' : npc.state === 'recovering' ? 'idle' : 'walk';
+        npc.state === 'fallen'
+          ? 'fall'
+          : npc.state === 'working'
+            ? 'interact'
+            : npc.state === 'recovering'
+              ? 'idle'
+              : 'walk';
       entry.rig.setState(animState);
       entry.rig.update(dt);
 
@@ -150,6 +164,7 @@ export class NpcRenderer {
   dispose(): void {
     for (const entry of this.instances.values()) {
       entry.badgeSprite.material.dispose();
+      entry.heldTool.dispose();
       entry.rig.dispose();
     }
     this.instances.clear();

@@ -40,12 +40,13 @@ export class HeldToolRenderer {
     const rightArm = root.getObjectByName('arm-right') ?? root.getObjectByName('torso') ?? root;
     const torso = root.getObjectByName('torso') ?? root;
 
-    this.toolHolder.position.set(0.02, -0.14, 0.08);
-    this.toolHolder.rotation.set(Math.PI * 0.35, 0, 0);
+    this.toolHolder.position.set(-0.08, -0.02, 0.14);
+    this.toolHolder.rotation.set(Math.PI * 0.42, 0.12, -0.15);
+    this.toolHolder.scale.setScalar(1.15);
     rightArm.add(this.toolHolder);
 
-    this.carryHolder.position.set(0, 0.02, 0.22);
-    this.carryHolder.scale.setScalar(0.32);
+    this.carryHolder.position.set(0, 0.04, 0.25);
+    this.carryHolder.scale.setScalar(0.36);
     torso.add(this.carryHolder);
 
     this.mounted = true;
@@ -90,7 +91,7 @@ export class HeldToolRenderer {
         );
       }
       if (this.poseTimer === 0) {
-        this.toolHolder.rotation.set(Math.PI * 0.35, 0, 0);
+        this.toolHolder.rotation.set(Math.PI * 0.42, 0.12, -0.15);
       }
     }
   }

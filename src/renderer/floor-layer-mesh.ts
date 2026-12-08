@@ -27,12 +27,12 @@ function buildOrganicPuddleGeometry(seed: number, radius = 0.44): THREE.ExtrudeG
 function buildCurvedTubeGeometry(seed: number, radius: number): THREE.TubeGeometry {
   const flip = seed % 2 === 0 ? 1 : -1;
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.46, radius, -0.22 * flip),
-    new THREE.Vector3(-0.14, radius, 0.24 * flip),
-    new THREE.Vector3(0.18, radius, -0.18 * flip),
-    new THREE.Vector3(0.46, radius, 0.14 * flip)
+    new THREE.Vector3(-1.15, radius, -0.08 * flip),
+    new THREE.Vector3(-0.45, radius, 0.22 * flip),
+    new THREE.Vector3(0.35, radius, -0.18 * flip),
+    new THREE.Vector3(1.15, radius, 0.08 * flip)
   ]);
-  return new THREE.TubeGeometry(curve, 18, radius, 8, false);
+  return new THREE.TubeGeometry(curve, 26, radius, 8, false);
 }
 
 /**
@@ -258,15 +258,21 @@ export class FloorLayerRenderer {
         tube.castShadow = true;
         g.add(tube);
 
-        const plugGeo = new THREE.BoxGeometry(0.11, 0.065, 0.08);
+        const plugGeo = new THREE.BoxGeometry(0.14, 0.07, 0.10);
         const plugMat = new THREE.MeshStandardMaterial({
           color: isHose ? 0xfacc15 : 0xf97316,
           roughness: 0.35
         });
         const plug = new THREE.Mesh(plugGeo, plugMat);
-        plug.position.set(0.42, 0.035, (seed % 2 === 0 ? 1 : -1) * 0.14);
+        plug.position.set(1.12, 0.035, (seed % 2 === 0 ? 1 : -1) * 0.08);
         plug.castShadow = true;
         g.add(plug);
+
+        const stripGeo = new THREE.BoxGeometry(0.24, 0.05, 0.10);
+        const stripMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45 });
+        const strip = new THREE.Mesh(stripGeo, stripMat);
+        strip.position.set(-1.12, 0.025, (seed % 2 === 0 ? -1 : 1) * 0.08);
+        g.add(strip);
         break;
       }
 
@@ -378,17 +384,17 @@ export class FloorLayerRenderer {
       }
 
       case 'cable_cover': {
-        const rampGeo = new THREE.BoxGeometry(0.96, 0.08, 0.28);
+        const rampGeo = new THREE.BoxGeometry(2.05, 0.085, 0.34);
         const rampMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.42 });
         const ramp = new THREE.Mesh(rampGeo, rampMat);
-        ramp.position.y = 0.04;
+        ramp.position.y = 0.042;
         ramp.castShadow = true;
         g.add(ramp);
 
-        const stripeGeo = new THREE.BoxGeometry(0.96, 0.085, 0.1);
+        const stripeGeo = new THREE.BoxGeometry(2.05, 0.09, 0.12);
         const stripeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
         const stripe = new THREE.Mesh(stripeGeo, stripeMat);
-        stripe.position.y = 0.042;
+        stripe.position.y = 0.045;
         g.add(stripe);
         break;
       }

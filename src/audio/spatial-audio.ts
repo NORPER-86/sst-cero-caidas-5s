@@ -52,8 +52,22 @@ export class SpatialAudioController {
         this.engine.playBreak();
         break;
       case 'place':
-      case 'tape_snap':
         this.engine.playPlace();
+        break;
+      case 'tape_snap':
+        this.engine.playTapeRip();
+        break;
+      case 'mop_swish':
+        this.engine.playMopSwish();
+        break;
+      case 'metal_snap':
+        this.engine.playMetalSnap();
+        break;
+      case 'granules':
+        this.engine.playGranules();
+        break;
+      case 'shutter':
+        this.engine.playShutter();
         break;
       case 'jump':
         this.engine.playJump();

@@ -38,7 +38,7 @@ export const HAZARD_CANDIDATES: readonly HazardCandidate[] = Object.freeze([
   { id: 'h-ofi-5', zone: 'oficina', wx: 6, wy: FACILITY_FLOOR_Y, wz: 27, kind: 'loose_trash' },
   // Taller (x: 22..38, z: 18..30)
   { id: 'h-tal-1', zone: 'taller', wx: 26, wy: FACILITY_FLOOR_Y, wz: 21, kind: 'oil_spill', isSourceLeak: true },
-  { id: 'h-tal-2', zone: 'taller', wx: 30, wy: FACILITY_FLOOR_Y, wz: 24, kind: 'air_hose' },
+  { id: 'h-tal-2', zone: 'taller', wx: 28, wy: FACILITY_FLOOR_Y, wz: 21, kind: 'air_hose' },
   { id: 'h-tal-3', zone: 'taller', wx: 34, wy: FACILITY_FLOOR_Y, wz: 22, kind: 'open_grate' },
   { id: 'h-tal-4', zone: 'taller', wx: 28, wy: FACILITY_FLOOR_Y, wz: 27, kind: 'metal_shavings' },
   { id: 'h-tal-5', zone: 'taller', wx: 33, wy: FACILITY_FLOOR_Y, wz: 27, kind: 'loose_trash' }
@@ -46,7 +46,7 @@ export const HAZARD_CANDIDATES: readonly HazardCandidate[] = Object.freeze([
 
 export const INDUCTION_HAZARDS: readonly HazardCandidate[] = Object.freeze([
   { id: 'h-ind-1', zone: 'induccion', wx: -5, wy: FACILITY_FLOOR_Y, wz: 6, kind: 'water_puddle' },
-  { id: 'h-ind-2', zone: 'induccion', wx: -5, wy: FACILITY_FLOOR_Y, wz: 10, kind: 'loose_cable' },
+  { id: 'h-ind-2', zone: 'induccion', wx: -7, wy: FACILITY_FLOOR_Y, wz: 12, kind: 'loose_cable' },
   { id: 'h-ind-3', zone: 'induccion', wx: -3, wy: FACILITY_FLOOR_Y, wz: 12, kind: 'plastic_wrap' }
 ]);
 
